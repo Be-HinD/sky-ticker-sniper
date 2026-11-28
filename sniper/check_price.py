@@ -249,10 +249,9 @@ def md(d: str) -> str:
     return f"{x.month}/{x.day}({WEEKDAY[x.weekday()]})"
 
 
-def card_price(row: Dict, pax: int) -> str:
-    """'신한카드 **₩481,500** (3인 ₩1,444,500) · 와이페이모어'"""
-    party = f" ({pax}인 {won(row['total'] * pax)})" if pax > 1 else ""
-    return f"{card_label(row['fare_type_name'])} **{won(row['total'])}**{party} · {naver.partner_name(row['partner'])}"
+def card_price(row: Dict) -> str:
+    """'신한카드 **₩481,500** · 와이페이모어' (1인 가격만)"""
+    return f"{card_label(row['fare_type_name'])} **{won(row['total'])}** · {naver.partner_name(row['partner'])}"
 
 
 def card_label(name: str) -> str:
@@ -335,7 +334,7 @@ def build_embed(res: Dict) -> Dict:
             if tag == "내 카드" and MY_CARDS and not cc:
                 card_txt += "\n　💳 내 카드: 할인 없음"
             elif cc and cc["total"] < r["total"]:
-                card_txt += f"\n　💳 {tag}: {card_price(cc, pax)}"
+                card_txt += f"\n　💳 {tag}: {card_price(cc)}"
         lines.append(f"{MEDALS[i]} **{won(r['total'])}**{party} · {naver.partner_name(r['partner'])} · [예매하기]({link})\n"
                      f"　{itin_line(r)}{card_txt}")
     desc = [watch_condition(watch), ""]
