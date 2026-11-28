@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>항공권 최저가 탐색법</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<style>
+/* Layout: 공항 안내 표지처럼 — 좁은 본문 칼럼, 섹션마다 게이트 코드 라벨, 표와 도식은 칼럼 폭 그대로 */
+:root {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --ink: #14213a;
+  --muted: #56637a;
+  --line: #d6dde8;
+  --sign: #f2b705;        /* 공항 안내판 노랑 */
+  --sign-ink: #1a1a12;
+  --direct: #0b6b56; --direct-tint: #e3f4ee;
+  --ota: #a2520f;    --ota-tint: #fdf0e1;
+  --meta: #3a4fa8;   --meta-tint: #e9edfc;
+  --good: #11795a; --bad: #b3352b;
+  --font-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1624; --surface: #172134; --ink: #e8eef8; --muted: #a9b6ca; --line: #31405a;
+    --sign: #f5c533; --sign-ink: #17150a;
+    --direct: #7fd9bd; --direct-tint: #16352d;
+    --ota: #f6bd84;    --ota-tint: #3b2a1b;
+    --meta: #aebdff;   --meta-tint: #232d52;
+    --good: #6fd3a8; --bad: #ff8a7d;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1624; --surface: #172134; --ink: #e8eef8; --muted: #a9b6ca; --line: #31405a;
+  --sign: #f5c533; --sign-ink: #17150a;
+  --direct: #7fd9bd; --direct-tint: #16352d;
+  --ota: #f6bd84;    --ota-tint: #3b2a1b;
+  --meta: #aebdff;   --meta-tint: #232d52;
+  --good: #6fd3a8; --bad: #ff8a7d;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15.5px/1.7 var(--font-body); word-break: keep-all; overflow-wrap: anywhere; }
+.wrap { max-width: 56rem; margin: 0 auto; padding-block: 2.5rem 4rem; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 3rem; }
+h1, h2, h3 { margin: 0; text-wrap: balance; line-height: 1.3; }
+h1 { font-size: clamp(1.9rem, 5vw, 2.7rem); letter-spacing: -0.02em; }
+h2 { font-size: 1.4rem; }
+h3 { font-size: 1.02rem; }
+p { margin: 0; }
+small, .muted { color: var(--muted); }
+section { display: grid; gap: 1rem; min-width: 0; }
+.gate { display: inline-flex; align-items: center; gap: .5rem; font: 600 .78rem/1 var(--font-mono); letter-spacing: .08em; }
+.gate b { background: var(--sign); color: var(--sign-ink); padding: .32rem .45rem; border-radius: 3px; }
+.gate span { color: var(--muted); text-transform: uppercase; }
+.lead { font-size: 1.05rem; color: var(--muted); max-width: 40rem; }
+.meta-line { font: 500 .8rem var(--font-mono); color: var(--muted); }
+
+/* Thesis strip */
+.thesis { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1.2rem 1.3rem; display: grid; gap: .5rem; }
+.thesis strong { color: var(--ink); }
+
+/* 3 stages */
+.stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }
+.stage { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.1rem; display: grid; gap: .45rem; align-content: start; min-width: 0; }
+.stage .when { font: 600 .75rem var(--font-mono); color: var(--muted); letter-spacing: .04em; }
+.stage ul { margin: 0; padding-left: 1.1rem; display: grid; gap: .2rem; }
+.tool { display: inline-block; font: 600 .72rem var(--font-mono); padding: .15rem .4rem; border-radius: 3px; border: 1px solid var(--line); color: var(--muted); }
+
+/* Flow diagram */
+.flow { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1.2rem; display: grid; gap: .9rem; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.node { border: 1px solid var(--line); border-radius: 6px; padding: .35rem .65rem; background: var(--bg); font-size: .92rem; }
+.node.direct { background: var(--direct-tint); border-color: var(--direct); color: var(--direct); font-weight: 700; }
+.node.ota { background: var(--ota-tint); border-color: var(--ota); color: var(--ota); font-weight: 700; }
+.node.meta { background: var(--meta-tint); border-color: var(--meta); color: var(--meta); font-weight: 700; }
+.arr { color: var(--muted); font-family: var(--font-mono); }
+.flow .note { font-size: .88rem; color: var(--muted); border-top: 1px dashed var(--line); padding-top: .7rem; }
+
+.channels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }
+.ch { border-radius: 10px; padding: 1rem 1.1rem; display: grid; gap: .4rem; align-content: start; border: 1px solid var(--line); background: var(--surface); min-width: 0; }
+.ch h3 { display: flex; align-items: center; gap: .45rem; }
+.ch h3::before { content: ""; width: .7rem; height: .7rem; border-radius: 2px; background: var(--c); flex: none; }
+.ch.direct { --c: var(--direct); } .ch.ota { --c: var(--ota); } .ch.meta { --c: var(--meta); }
+.ch .ex { font-size: .86rem; color: var(--muted); }
+
+/* Tables */
+.tbl { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+caption { text-align: left; padding: .9rem 1rem .2rem; color: var(--muted); font-size: .84rem; }
+th, td { text-align: left; padding: .6rem 1rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { font-size: .78rem; color: var(--muted); font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
+tbody tr:last-child > * { border-bottom: 0; }
+td.num, th.num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.low { color: var(--good); font-weight: 600; }
+.tag { font: 600 .7rem var(--font-mono); padding: .08rem .35rem; border-radius: 3px; white-space: nowrap; }
+.tag.direct { background: var(--direct-tint); color: var(--direct); }
+.tag.ota { background: var(--ota-tint); color: var(--ota); }
+.tag.meta { background: var(--meta-tint); color: var(--meta); }
+.foot { font-size: .82rem; color: var(--muted); padding: 0 1rem .9rem; }
+
+/* Fare breakdown bars */
+.case { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1.2rem; display: grid; gap: 1rem; min-width: 0; }
+.flight { font: 600 .85rem var(--font-mono); display: flex; flex-wrap: wrap; gap: .35rem .9rem; color: var(--ink); }
+.flight span { color: var(--muted); font-weight: 500; }
+.bars { display: grid; gap: .65rem; }
+.bar-row { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) 6.2rem; align-items: center; gap: .6rem; font-size: .86rem; }
+.bar-row .lbl { color: var(--muted); }
+.bar-row .val { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.track { display: flex; height: 1.1rem; border-radius: 3px; overflow: hidden; background: var(--bg); }
+.seg-fixed { background: var(--line); }
+.seg-fare { background: var(--ota); }
+.bar-row.hit .seg-fare { background: var(--good); }
+.bar-row.hit .val { color: var(--good); font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; font-size: .8rem; color: var(--muted); }
+.legend i { display: inline-block; width: .75rem; height: .75rem; border-radius: 2px; vertical-align: -1px; margin-right: .3rem; }
+
+/* Two mechanics */
+.mech { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1.1rem; display: grid; gap: .6rem; align-content: start; min-width: 0; }
+.cachefig { display: grid; gap: .35rem; font-size: .85rem; }
+.cachefig .row { gap: .35rem; }
+.stairs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: .3rem; padding-top: .4rem; }
+.step { text-align: center; border: 1px solid var(--line); border-bottom: 0; border-radius: 4px 4px 0 0; background: var(--bg); font-size: .76rem; padding: .3rem .1rem; display: grid; align-content: start; gap: .1rem; }
+.step b { font-family: var(--font-mono); font-size: .8rem; }
+.step:nth-child(1) { height: 3.6rem; opacity: .55; text-decoration: line-through; }
+.step:nth-child(2) { height: 4.8rem; background: var(--direct-tint); border-color: var(--direct); color: var(--direct); }
+.step:nth-child(3) { height: 6rem; }
+.step:nth-child(4) { height: 7.2rem; }
+.baseline { border-top: 2px solid var(--line); }
+
+/* Architecture */
+.arch { display: grid; gap: .6rem; }
+.lane { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: .8rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: .9rem 1rem; align-items: start; }
+.lane .who { font: 600 .82rem var(--font-mono); }
+.lane .who small { display: block; font-family: var(--font-body); font-weight: 400; }
+.verdict { border-left: 4px solid var(--sign); background: var(--surface); padding: .9rem 1.1rem; border-radius: 0 10px 10px 0; }
+
+ul.plain { margin: 0; padding-left: 1.1rem; display: grid; gap: .3rem; }
+.sources { font-size: .82rem; color: var(--muted); }
+.sources a { color: var(--meta); }
+a { color: var(--meta); }
+a:focus-visible { outline: 2px solid var(--sign); outline-offset: 2px; }
+
+@media (max-width: 760px) {
+  .stages, .channels, .mech { grid-template-columns: minmax(0, 1fr); }
+  .lane { grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+  .bar-row { grid-template-columns: 6.4rem minmax(0, 1fr) 5.6rem; font-size: .8rem; }
+  th, td { padding: .55rem .7rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+
+<main class="wrap">
+
+  <header style="display:grid;gap:.9rem">
+    <div class="gate"><b>ICN</b><span>Fare research · 2026-11-28</span></div>
+    <h1>항공권 최저가 탐색법</h1>
+    <p class="lead">최저가는 한 곳에 있지 않습니다. 실제 검색과 API 호출로 확인한 결과를 바탕으로, 가격이 왜 갈리는지와 어떻게 잡는지를 정리했습니다.</p>
+    <p class="meta-line">조사 범위: 네이버 항공권 · 스카이스캐너 · 트립닷컴 · Google Flights · 국내 LCC 특가</p>
+  </header>
+
+  <div class="thesis">
+    <p><strong>결론.</strong> 한 번 검색해서 최저가를 찾으려 하지 말고, <strong>가격을 계속 감시하고</strong>, <strong>특가 일정을 미리 알고</strong>, <strong>알림이 오면 사람이 바로 비교해 결제</strong>하는 3단계로 접근합니다.</p>
+    <p class="muted">가격을 가장 크게 움직이는 것은 판매처 차이(보통 3~10%)가 아니라 운임 등급입니다. 실측 사례에서 항공운임이 하루 만에 반 토막 났다가 다시 몇 배로 올랐습니다.</p>
+  </div>
+
+  <section aria-labelledby="s-method">
+    <div class="gate"><b>A1</b><span>Method</span></div>
+    <h2 id="s-method">3단계 방법론</h2>
+    <div class="stages">
+      <article class="stage">
+        <div class="when">① 감시 · 1시간마다</div>
+        <h3>가격 변동 감지</h3>
+        <ul>
+          <li>네이버 항공권 데이터를 메인으로 수집 (OTA 20곳+, 카드 할인 포함)</li>
+          <li>Google Flights는 백업, 항공사 직판가 기준값</li>
+          <li>최저가를 세 갈래로 나눠 기록</li>
+          <li>응답 전체를 스냅샷으로 저장</li>
+        </ul>
+        <span class="tool">스크립트 · GitHub Actions</span>
+      </article>
+      <article class="stage">
+        <div class="when">② 예고 · 하루 1~2회</div>
+        <h3>특가 일정 파악</h3>
+        <ul>
+          <li>항공사 정기 특가, 트립닷컴 메가세일 공지를 확인</li>
+          <li>Google 뉴스 RSS를 먼저 보고, 필요할 때만 공홈을 엶</li>
+          <li>내 노선 포함 여부, 오픈 일시, 조건을 뽑아 미리 알림</li>
+        </ul>
+        <span class="tool">AI 예약 작업</span>
+      </article>
+      <article class="stage">
+        <div class="when">③ 결제 · 알림 직후</div>
+        <h3>사람이 비교 후 구매</h3>
+        <ul>
+          <li>싼 좌석은 몇 시간 만에 사라지므로 바로 확인</li>
+          <li>공홈 · 네이버 · 스카이스캐너 중 2~3곳의 결제 직전 총액 비교</li>
+          <li>차이가 작으면 공홈에서 구매 (변경·환불 대응)</li>
+          <li>OTA라면 쿠폰과 카드 할인 적용, 해외 OTA 수수료 확인</li>
+        </ul>
+        <span class="tool">사람</span>
+      </article>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-channels">
+    <div class="gate"><b>B2</b><span>Channels</span></div>
+    <h2 id="s-channels">항공권이 팔리는 경로</h2>
+    <figure class="flow" style="margin:0">
+      <div class="row"><span class="node">항공사 (운임 원천)</span><span class="arr">→</span><span class="node direct">공홈 직판</span><span class="arr">→</span><span class="node">고객</span></div>
+      <div class="row"><span class="node">항공사</span><span class="arr">→</span><span class="node">GDS · NDC 등 유통</span><span class="arr">→</span><span class="node ota">OTA</span><span class="arr">→</span><span class="node">고객</span></div>
+      <div class="row"><span class="node">공홈 · OTA 가격</span><span class="arr">→</span><span class="node meta">메타서치</span><span class="arr">→</span><span class="node">클릭 → 공홈 · OTA에서 결제</span></div>
+      <figcaption class="note">메타서치는 가격을 모아 비교하고 판매처로 연결할 뿐, 직접 팔지 않습니다.</figcaption>
+    </figure>
+    <div class="channels">
+      <article class="ch direct">
+        <h3>공홈</h3>
+        <p>항공사가 공식 홈페이지와 앱에서 직접 판매합니다.</p>
+        <p class="ex">제주항공, 진에어, 트리니티항공(구 티웨이), 에어서울, 에어부산, 이스타항공, 파라타항공, 집에어, 대한항공</p>
+      </article>
+      <article class="ch ota">
+        <h3>OTA</h3>
+        <p>항공권을 받아 재판매하는 온라인 여행사로, 자체 마진·쿠폰·카드 할인을 붙입니다.</p>
+        <p class="ex">국내: 마이리얼트립, 하나투어, 인터파크, 모두투어, 노랑풍선<br>해외: 트립닷컴, Booking.com, eDreams, Kiwi.com, Gotogate, Mytrip</p>
+      </article>
+      <article class="ch meta">
+        <h3>메타서치</h3>
+        <p>여러 공홈과 OTA의 가격을 모아 보여주고 판매처로 보냅니다.</p>
+        <p class="ex">네이버 항공권, 스카이스캐너, Google Flights, 카약</p>
+      </article>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-measured">
+    <div class="gate"><b>C3</b><span>Measured</span></div>
+    <h2 id="s-measured">같은 항공편, 다른 가격</h2>
+    <div class="tbl">
+      <table>
+        <caption>집에어 ZG44 · ICN 17:15 → NRT 19:40 · 2027-01-15 편도 성인 1명 · 2026-11-28 조회 · 검색 결과 표시가</caption>
+        <thead><tr><th>판매처</th><th>구분</th><th class="num">네이버 경유</th><th class="num">스카이스캐너 경유</th><th class="num">판매처 직접</th></tr></thead>
+        <tbody>
+          <tr><td>eDreams</td><td><span class="tag ota">해외 OTA</span></td><td class="num low">₩168,853</td><td class="num">—</td><td class="num">—</td></tr>
+          <tr><td>Kiwi.com</td><td><span class="tag ota">해외 OTA</span></td><td class="num">₩179,479</td><td class="num low">₩179,205</td><td class="num">—</td></tr>
+          <tr><td>집에어</td><td><span class="tag direct">공홈</span></td><td class="num">—</td><td class="num">₩181,000</td><td class="num">₩181,000 <small>(Google Flights)</small></td></tr>
+          <tr><td>트립닷컴</td><td><span class="tag ota">해외 OTA</span></td><td class="num">₩183,000</td><td class="num">₩184,000</td><td class="num">₩185,800</td></tr>
+          <tr><td>Booking.com</td><td><span class="tag ota">해외 OTA</span></td><td class="num">₩199,374</td><td class="num">₩187,754</td><td class="num">—</td></tr>
+          <tr><td>Mytrip</td><td><span class="tag ota">해외 OTA</span></td><td class="num">—</td><td class="num">₩192,129</td><td class="num">—</td></tr>
+          <tr><td>TeaFlight</td><td><span class="tag ota">해외 OTA</span></td><td class="num">—</td><td class="num">₩198,200</td><td class="num">—</td></tr>
+          <tr><td>Gotogate</td><td><span class="tag ota">해외 OTA</span></td><td class="num">₩211,011</td><td class="num">₩199,596</td><td class="num">—</td></tr>
+        </tbody>
+      </table>
+      <p class="foot">네이버 판매처명은 응답의 파트너 코드(EDR, SKP, CTR, BDC, GTG)로 추정했습니다. 결제 페이지까지는 확인하지 않았습니다. 네이버의 카드 즉시할인 최저가(전체 직항)는 ₩147,600이었습니다.</p>
+    </div>
+    <ul class="plain">
+      <li>같은 좌석이 판매처에 따라 약 <strong>25%</strong>(₩168,853~211,011) 차이 납니다.</li>
+      <li>같은 OTA도 거쳐 온 메타서치에 따라 다릅니다. Booking.com은 네이버와 스카이스캐너 사이에 1.1만 원 넘게 차이 났습니다.</li>
+      <li>트립닷컴은 자기 사이트에서 직접 볼 때가 가장 비쌌습니다.</li>
+      <li>항공사 직판가는 어디서 봐도 같았습니다(₩181,000). 가격 변동을 감지하는 기준값으로 가장 안정적입니다.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="s-why">
+    <div class="gate"><b>D4</b><span>Why prices differ</span></div>
+    <h2 id="s-why">가격이 갈리는 다섯 가지 이유</h2>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>원인</th><th>내용</th><th>영향</th></tr></thead>
+        <tbody>
+          <tr><td><strong>운임 등급</strong></td><td>싼 등급 좌석이 팔리면 다음 등급이 최저가가 되어 가격이 계단식으로 오릅니다. 등급이 다시 열리면 내려가기도 합니다.</td><td>가장 큼 · 50% 이상</td></tr>
+          <tr><td><strong>판매처</strong></td><td>공홈, 국내 OTA, 해외 OTA마다 마진·수수료·자체 할인이 다릅니다. 해외 OTA는 손해를 보고 싸게 팔기도 합니다.</td><td>약 5~25%</td></tr>
+          <tr><td><strong>메타서치 경로</strong></td><td>메타서치마다 연결된 판매처 목록과 캐시 갱신 시점이 다릅니다. 메타서치 유입 고객에게 더 싼 가격을 주기도 합니다.</td><td>약 1~6%</td></tr>
+          <tr><td><strong>캐시</strong></td><td>매번 실시간으로 조회하지 않고 저장된 결과를 보여주므로, 화면 가격과 결제 가격이 다를 수 있습니다.</td><td>상황에 따라 다름</td></tr>
+          <tr><td><strong>결제 조건</strong></td><td>카드 할인(실적 조건이 붙는 경우가 많음), 쿠폰, 해외결제·발권 수수료, 수하물 포함 여부.</td><td>보통 3~10%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="mech">
+      <article class="panel">
+        <h3>캐시 데이터</h3>
+        <p class="muted">메타서치와 일부 OTA는 이전 검색 결과를 일정 시간 저장해 다시 보여줍니다. 극단적인 예로 Travelpayouts Data API는 2~7일 지난 가격을 줍니다.</p>
+        <div class="cachefig">
+          <div class="row"><span class="node">항공사 실시간 가격</span><span class="arr">→</span><span class="node">캐시 (몇 분~며칠 전)</span></div>
+          <div class="row"><span class="node meta">화면 표시가</span><span class="arr">≠</span><span class="node">결제 시 가격</span></div>
+        </div>
+      </article>
+      <article class="panel">
+        <h3>운임 등급 (예약 클래스)</h3>
+        <p class="muted">같은 이코노미석을 여러 가격 단계로 나누고 단계마다 좌석 수를 배정합니다. 남은 좌석이 줄수록, 출발이 다가올수록 비싼 단계가 최저가가 됩니다.</p>
+        <div>
+          <div class="stairs" aria-label="운임 등급 예시: 등급1 15만 원 소진, 등급2 18만 원 판매 중, 등급3 22만 원, 등급4 30만 원">
+            <div class="step">등급 1<b>₩150k</b>소진</div>
+            <div class="step">등급 2<b>₩180k</b>판매 중</div>
+            <div class="step">등급 3<b>₩220k</b></div>
+            <div class="step">등급 4<b>₩300k</b></div>
+          </div>
+          <div class="baseline"></div>
+          <p class="muted" style="font-size:.8rem;margin-top:.35rem">예시 금액입니다. 실측가가 아닙니다.</p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-case">
+    <div class="gate"><b>E5</b><span>Case</span></div>
+    <h2 id="s-case">사례: 하루 만에 사라진 27% 할인</h2>
+    <div class="case">
+      <div class="flight">WE513 <span>12/29 ICN 14:45 → KIX 16:35</span> WE512 <span>1/3 KIX 11:45 → ICN 13:45</span> <span>파라타항공 왕복 · 성인 1명</span></div>
+      <p>11/27 08:02 네이버 가격 알림이 ₩353,287 → <strong>₩256,900</strong> 하락을 알렸지만, 11/28 오후 다시 조회했을 때는 그보다 훨씬 비쌌습니다. 총액을 쪼개 보면 세금과 유류할증료는 그대로고 <strong>항공운임만</strong> 움직였습니다.</p>
+      <div class="bars" role="img" aria-label="총액 막대: 하락 전 353,287원, 알림 256,900원, 현재 카드할인 383,100원, 현재 일반 458,000원. 고정분 179,800원.">
+        <div class="bar-row"><span class="lbl">하락 전</span><div class="track"><span class="seg-fixed" style="width:39.26%"></span><span class="seg-fare" style="width:37.88%"></span></div><span class="val">₩353,287</span></div>
+        <div class="bar-row hit"><span class="lbl">알림 (11/27)</span><div class="track"><span class="seg-fixed" style="width:39.26%"></span><span class="seg-fare" style="width:16.83%"></span></div><span class="val">₩256,900</span></div>
+        <div class="bar-row"><span class="lbl">현재 · 카드할인</span><div class="track"><span class="seg-fixed" style="width:39.26%"></span><span class="seg-fare" style="width:44.39%"></span></div><span class="val">₩383,100</span></div>
+        <div class="bar-row"><span class="lbl">현재 · 일반</span><div class="track"><span class="seg-fixed" style="width:39.26%"></span><span class="seg-fare" style="width:60.74%"></span></div><span class="val">₩458,000</span></div>
+      </div>
+      <div class="legend"><span><i style="background:var(--line)"></i>세금 ₩80,200 + 유류할증료 ₩99,600 (고정분)</span><span><i style="background:var(--ota)"></i>항공운임</span></div>
+      <ul class="plain">
+        <li>항공운임은 약 ₩173,000 → <strong>약 ₩77,000</strong> → 약 ₩203,000~278,000으로 움직였습니다.</li>
+        <li>네이버는 이 조합을 많이 예약되고 클릭되는 항공편(TOP_BOOKING, TOP_CLICK)으로 표시했습니다. 연말 성수기라 수요가 몰린 조합입니다.</li>
+        <li><strong>판단:</strong> 싼 운임 등급이 잠깐 열렸다가 하루 안에 팔린 것으로 보입니다. 당시 응답이 남아 있지 않아 판매처와 카드 할인 조건은 확인할 수 없습니다. 고정분이 그때도 같았다고 가정한 계산입니다.</li>
+        <li class="muted">현재 카드할인가는 KB국민 Less go 카드 이용실적 충족 조건이 붙은 가격입니다.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-sales">
+    <div class="gate"><b>F6</b><span>Sales</span></div>
+    <h2 id="s-sales">특가는 미리 공지됩니다</h2>
+    <p class="muted">큰 할인은 대부분 날짜가 미리 공지되는 행사에서 나오고, 열리면 선착순으로 빠르게 팔립니다. 공홈 전용인 경우가 많아 메타서치에는 늦게 뜨거나 아예 안 뜹니다.</p>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>행사</th><th>주최</th><th>주기 · 최근 일정</th><th>특징</th></tr></thead>
+        <tbody>
+          <tr><td>진마켓</td><td><span class="tag direct">진에어</span></td><td>연 2회 · 2026년 1/26~29, 7/13~16</td><td>최대 96% · 노선별 시간대 순차 오픈</td></tr>
+          <tr><td>찜 특가</td><td><span class="tag direct">제주항공</span></td><td>2026년 2/3~10, 동계 스케줄 오픈 때</td><td>공홈·앱 전용</td></tr>
+          <tr><td>슈퍼스타페스타</td><td><span class="tag direct">이스타항공</span></td><td>연 2회 · 2026년 1월, 7월</td><td>최대 98% · 노선군별 순차 오픈</td></tr>
+          <tr><td>FLY&amp;SALE</td><td><span class="tag direct">에어부산</span></td><td>2026년 1월</td><td>동계 탑승분</td></tr>
+          <tr><td>메가세일 · 깜짝특가</td><td><span class="tag ota">트립닷컴</span></td><td>7.7, 9.9 같은 날짜 행사</td><td>할인코드·좌석 선착순</td></tr>
+          <tr><td>항공사 단독 특가</td><td><span class="tag ota">트립닷컴</span></td><td>수시 (예: 트립닷컴 한정 제주항공 특가)</td><td>특정 항공사만</td></tr>
+          <tr><td>카드 · 간편결제 · 쿠폰</td><td><span class="tag ota">트립닷컴</span></td><td>수시</td><td>3~10% · 예산 소진 시 종료 · 메타서치 가격에는 반영 안 됨</td></tr>
+        </tbody>
+      </table>
+      <p class="foot">기사 기준이며 일정은 매년 달라집니다. 대형 특가는 하계(3월 말)·동계(10월 말) 스케줄 오픈에 맞춰 1월과 7월 무렵 몰리는 경향이 있습니다.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-sources">
+    <div class="gate"><b>G7</b><span>Data sources</span></div>
+    <h2 id="s-sources">자동 수집에 쓸 수 있는 데이터</h2>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>소스</th><th>접근</th><th>확인 결과</th><th>판단</th></tr></thead>
+        <tbody>
+          <tr><td><strong>네이버 항공권</strong></td><td>내부 API (비공식)</td><td>로그인·키 없이 응답. OTA 20곳, 카드 할인, 항공사 직판, 국내 LCC 전부</td><td class="low">메인</td></tr>
+          <tr><td>Google Flights</td><td>fast-flights (비공식)</td><td>1회 1.6초. 이스타항공 가격 누락. 짧은 시간에 7번째 요청에서 봇 확인</td><td>백업</td></tr>
+          <tr><td>스카이스캐너</td><td>공식 API는 파트너 전용</td><td>월 방문 10만 이상 사업자만 신청 가능</td><td>사용 불가</td></tr>
+          <tr><td>SerpApi (Google Flights)</td><td>유료 API</td><td>무료 월 250회. 1시간 간격이면 조합 하나에 월 약 720회</td><td>차단 시 대안</td></tr>
+          <tr><td>Travelpayouts</td><td>공식 Data API</td><td>2~7일 지난 캐시 가격</td><td>실시간 감시에 부적합</td></tr>
+          <tr><td>Amadeus Self-Service</td><td>—</td><td>2026-07-17 종료</td><td>사용 불가</td></tr>
+          <tr><td>항공사 공홈</td><td>직접 요청</td><td>이스타만 읽힘. 제주항공·진에어·에어부산은 빈 응답이나 게이트 페이지</td><td>특가 확인용으로만</td></tr>
+          <tr><td>Google 뉴스 RSS</td><td>공개</td><td>단순 요청으로 정상 수집</td><td class="low">특가 소식 1차</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-arch">
+    <div class="gate"><b>H8</b><span>Build</span></div>
+    <h2 id="s-arch">실행 구조</h2>
+    <div class="arch">
+      <div class="lane"><div class="who">GitHub Actions<small>매시 · 스크립트</small></div><p>네이버 데이터 수집(실패하면 Google Flights) → 응답 스냅샷 저장 → 최저가 세 갈래 계산(공홈·국내 OTA / 해외 포함 전체 / 카드 할인) → 조건에 맞으면 Discord로 알림</p></div>
+      <div class="lane"><div class="who">AI 예약 작업<small>하루 1~2회</small></div><p>Google 뉴스 RSS와 필요한 공홈·세일 페이지 확인 → 내 노선이 포함된 특가의 오픈 일시와 조건을 뽑아 미리 알림</p></div>
+      <div class="lane"><div class="who">사람<small>알림 직후</small></div><p>2~3곳에서 결제 직전 총액 비교 → 차이가 작으면 공홈에서 구매</p></div>
+    </div>
+    <p class="verdict"><strong>AI 예약 작업만으로 충분한가?</strong> 1시간 간격 가격 비교는 정해진 로직이라 스크립트가 정확하고 무료입니다. Claude 예약 작업은 최소 간격이 1시간이고 실행할 때마다 구독 사용량을 쓰며, 기본 네트워크 설정에서 외부 사이트가 막혀 있습니다. AI는 형식이 제각각인 특가 공지를 읽고 판단하는 일에 씁니다. 별도 서버는 필요 없습니다.</p>
+  </section>
+
+  <section aria-labelledby="s-risk">
+    <div class="gate"><b>J9</b><span>Open issues</span></div>
+    <h2 id="s-risk">남은 리스크</h2>
+    <ul class="plain">
+      <li>네이버와 Google Flights 모두 비공식 경로입니다. 형식이 바뀌거나 차단될 수 있으니 수집이 실패하면 알림이 오게 합니다.</li>
+      <li>요청은 천천히 보냅니다. 클라우드 IP(GitHub Actions)에서 정상 동작하는지는 아직 확인하지 않았습니다.</li>
+      <li>네이버 판매처명은 코드로 추정한 것이라 일부 분류가 틀릴 수 있습니다.</li>
+      <li>공홈 전용 특가 운임은 메타서치에 늦게 뜨거나 안 뜹니다. 그래서 ② 예고 단계로 보완합니다.</li>
+      <li>표시 가격은 결제 단계 수수료와 수하물을 포함하지 않을 수 있습니다.</li>
+    </ul>
+  </section>
+
+  <footer class="sources">
+    <p><strong>출처</strong> ·
+      <a href="https://code.claude.com/docs/en/routines">Claude Code routines</a> ·
+      <a href="https://ignav.com/docs/amadeus-self-service-shutdown">Amadeus Self-Service 종료</a> ·
+      <a href="https://www.github.com/AWeirdDev/flights">fast-flights</a> ·
+      <a href="https://serpapi.com/pricing">SerpApi 요금</a> ·
+      <a href="https://support.travelpayouts.com/hc/en-us/articles/203956163">Travelpayouts Data API</a> ·
+      <a href="https://skyscannerpartnersupport.zendesk.com/hc/en-us/articles/10881149122717-What-is-the-acceptance-criteria-for-the-Travel-API">Skyscanner API 조건</a> ·
+      <a href="https://github.com/InSIkHwang/Naver-Flight-MCP">네이버 항공권 API 분석</a> ·
+      <a href="https://www.ddaily.co.kr/page/view/2026070821480285408">진마켓 7월</a> ·
+      <a href="https://www.news-wa.com/article/travel/tour-info/2026/02/04/20260204500019">제주항공 찜 특가</a> ·
+      <a href="https://www.heraldk.com/article/2026070520201180383">이스타 슈퍼스타페스타</a> ·
+      <a href="https://korea.stripes.com/travel/air-busan-fare-sale.html">에어부산 FLY&amp;SALE</a> ·
+      <a href="https://kr.trip.com/blog/trip-promotions/">트립닷컴 프로모션</a> ·
+      <a href="https://kr.trip.com/sale/w/6910/7c-monthly.html">트립닷컴 한정 제주항공 특가</a> ·
+      <a href="https://gall.dcinside.com/mgallery/board/view/?id=nokanto&amp;no=779922">커뮤니티 의견</a>
+    </p>
+    <p style="margin-top:.4rem">가격은 2026-11-28 조회 시점의 검색 결과 표시가이며 결제 금액과 다를 수 있습니다.</p>
+  </footer>
+</main>
+</body>
+</html>

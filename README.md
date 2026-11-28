@@ -2,6 +2,8 @@
 
 항공권 가격을 1시간마다 수집해 기록하고, 떨어지면 Discord 웹훅으로 알려주는 스크립트.
 
+배경 조사와 방법론: [항공권 최저가 탐색법](docs/flight-fare-playbook.md)
+
 ## 동작
 1. `config/routes.json`의 감시 대상마다 네이버 항공권(비공식 API)을 조회 — 결제수단 무관 / 카드 혜택 포함 2회
 2. 원본 응답을 `data/snapshots/<id>/<UTC시각>.json.gz`로 저장 (14일 지나면 자동 삭제)
