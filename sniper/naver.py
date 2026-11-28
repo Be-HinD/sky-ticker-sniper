@@ -43,6 +43,35 @@ def classify_partner(code: str) -> str:
     return PARTNER_PREFIX.get(code[:3], "unknown")
 
 
+# 판매처 표시 이름 (추정). 모르는 코드는 코드 그대로 표시된다.
+PARTNER_NAME = {
+    "A7C": "제주항공 공홈", "AZE": "이스타항공 공홈", "ALJ": "진에어 공홈", "ATW": "트리니티항공 공홈",
+    "AYP": "에어프레미아 공홈", "AJL": "JAL 공홈", "ABX": "에어부산 공홈", "ARS": "에어서울 공홈",
+    "AWE": "파라타항공 공홈", "AKE": "대한항공 공홈", "AOZ": "아시아나 공홈",
+    "EDR": "eDreams", "SKP": "Kiwi.com", "CTR": "트립닷컴", "BDC": "Booking.com", "GTG": "Gotogate",
+    "AGD": "아고다", "MRT": "마이리얼트립", "HAT": "하나투어", "MOT": "모두투어", "ONT": "온라인투어",
+    "WEB": "웹투어", "YEL": "노랑풍선", "NIT": "인터파크", "LTT": "롯데관광", "JTB": "JTB",
+    "WHY": "와이페이모어", "TOV": "투어비스",
+}
+
+# 공항 코드 → 도시명 (네이버 응답의 airportsCodeMap이 우선, 없을 때만 사용)
+CITY = {"ICN": "인천", "GMP": "김포", "PUS": "부산", "CJU": "제주", "TAE": "대구", "CJJ": "청주",
+        "KIX": "오사카", "ITM": "오사카", "NRT": "도쿄", "HND": "도쿄", "FUK": "후쿠오카", "CTS": "삿포로",
+        "OKA": "오키나와", "NGO": "나고야"}
+
+
+def partner_name(code: str) -> str:
+    return PARTNER_NAME.get(code[:3], code)
+
+
+def city_names(resp: Dict) -> Dict[str, str]:
+    m = dict(CITY)
+    for code, v in ((resp.get("status") or {}).get("airportsCodeMap") or {}).items():
+        if v.get("cityName"):
+            m[code] = v["cityName"]
+    return m
+
+
 def _body(watch: Dict, card: bool, initial: bool) -> Dict:
     legs = watch["legs"]
     return {
@@ -120,6 +149,10 @@ def flatten(resp: Dict) -> List[Dict]:
                 "flights": flights,
                 "airline": airlines.get(segs[0][0]["marketingCarrier"]["airlineCode"], ""),
                 "dep_times": [s[0]["departure"]["time"] for s in segs],
+                "arr_times": [s[-1]["arrival"]["time"] for s in segs],
+                "arr_dates": [s[-1]["arrival"]["date"] for s in segs],
+                "dep_dates": [s[0]["departure"]["date"] for s in segs],
+                "leg_airlines": [airlines.get(s[0]["marketingCarrier"]["airlineCode"], s[0]["marketingCarrier"]["airlineCode"]) for s in segs],
                 "stops": [len(s) - 1 for s in segs],
                 "partner": f["partnerCode"],
                 "partner_type": classify_partner(f["partnerCode"]),
