@@ -29,7 +29,7 @@ python -m sniper.check_price --test   # 가격 알림은 화면에만, 요약 1�
 환경변수가 없으면 알림은 화면에 출력된다.
 
 ## GitHub Actions 설정
-1. 저장소에 올리면 `.github/workflows/price-check.yml`이 매시 정각에 실행되고 `data/history/`(CSV)만 커밋한다.
+1. 저장소에 올리면 `.github/workflows/price-check.yml`이 실행되고 `data/history/`(CSV)만 커밋한다. 메인 실행은 외부 스케줄러(cron-job.org)가 매시 정각에 workflow_dispatch API를 호출하는 방식이고, GitHub 자체 schedule은 백업이다. 백업 실행은 최근 30분 안에 다른 실행이 있었으면 건너뛴다.
    원본 스냅샷은 실행당 약 0.4MB(감시 2개 기준)라 git에 넣지 않고 Actions 아티팩트로 14일 보관한다.
 2. Settings → Secrets and variables → Actions → New repository secret 에 `DISCORD_WEBHOOK_URL` 등록.
    공개 저장소라면 웹훅 URL이 코드·로그에 노출되지 않게 주의(유출 시 Discord에서 웹훅 재발급).

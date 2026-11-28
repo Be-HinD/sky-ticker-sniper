@@ -1,19 +1,52 @@
 name: price-check
 
+# 실행 경로
+#  1) 메인: cron-job.org가 매시 정각에 workflow_dispatch API를 호출 (정확함)
+#  2) 백업: GitHub 자체 schedule (정각 혼잡으로 수십 분 밀리거나 빠질 수 있음)
+#     → 백업 실행은 최근 30분 안에 다른 실행이 있었으면 건너뛴다 (알림 중복 방지)
 on:
   schedule:
-    - cron: "0 * * * *"   # 매시 정각 (GitHub 혼잡 시간이라 실제 실행은 수 분~수십 분 밀릴 수 있음)
+    - cron: "0 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: price-check
   cancel-in-progress: false
 
 jobs:
+  guard:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          since=$(date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
+          # 이번 실행을 제외하고, 30분 안에 생성된 실행 중 실패·취소가 아닌 것(진행 중 포함)이 있으면 건너뜀
+          recent=$(gh run list -R "$GITHUB_REPOSITORY" --workflow price-check.yml --limit 20 \
+            --json databaseId,createdAt,status,conclusion \
+            --jq "[.[] | select(.databaseId != ${{ github.run_id }}) | select(.createdAt >= \"$since\")
+                   | select(.status != \"completed\" or .conclusion == \"success\")] | length")
+          echo "recent runs in last 30 min: $recent"
+          if [ "$recent" -gt 0 ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "최근 30분 안에 실행된 기록이 있어 백업 실행을 건너뜁니다."
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   check:
+    needs: guard
+    if: needs.guard.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -44,4 +77,5 @@ jobs:
           git config user.email "price-bot@users.noreply.github.com"
           git add data/history/
           git diff --cached --quiet || git commit -m "data: price history $(date -u +%Y-%m-%dT%H:%MZ)"
+          git pull --rebase
           git push
