@@ -2,10 +2,11 @@
 import re
 from typing import Dict, List
 
-from fast_flights import FlightData, Passengers, get_flights
-
 
 def fetch(watch: Dict) -> List[Dict]:
+    # 지연 import: fast-flights가 깨져도 네이버 경로는 영향받지 않게 함
+    from fast_flights import FlightData, Passengers, get_flights
+
     legs = watch["legs"]
     trip = "round-trip" if watch["trip_type"] == "RT" and len(legs) == 2 else "one-way"
     data = [FlightData(date=l["date"], from_airport=l["from"], to_airport=l["to"]) for l in legs[: 2 if trip == "round-trip" else 1]]
