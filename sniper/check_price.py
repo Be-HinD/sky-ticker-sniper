@@ -35,7 +35,10 @@ COLUMNS = [
     "basis_airline", "basis_times",
     "overall_min", "overall_partner", "overall_partner_type", "overall_flights",
     "card_min", "card_partner", "card_name", "card_flights",
+    # 최종가: 일반 결제가와 보유 카드(my_cards) 할인가 중 낮은 것. 순위·알림 기준
+    "final_min", "final_method", "final_partner", "final_flights",
 ]
+PRICE_KEY = "final_min"
 
 
 def load_dotenv(path: Path = ROOT / ".env") -> None:
@@ -161,8 +164,20 @@ def summarize(plain: List[Dict], card: List[Dict]) -> Dict:
             card_any[k] = r
         if my_card(r) and (k not in card_mine or r["total"] < card_mine[k]["total"]):
             card_mine[k] = r
-    out = {"_rows": best, "_top": sorted(per_combo.values(), key=lambda r: r["total"])[:TOP_N],
-           "_card_any": card_any, "_card_mine": card_mine}
+    # 항공편 조합별 최종가 = min(일반 결제가, 보유 카드 할인가) → 싼 순서 상위 N건
+    entries = []
+    for k in set(per_combo) | set(card_mine):
+        g, c = per_combo.get(k), card_mine.get(k)
+        via = c if c and (not g or c["total"] < g["total"]) else g
+        entries.append({"final": via["total"], "via": via, "general": g, "mine": c, "any": card_any.get(k),
+                        "method": card_label(via["fare_type_name"]) if via["is_card"] else "일반 결제"})
+    entries.sort(key=lambda e: e["final"])
+    out = {"_rows": best, "_top": entries[:TOP_N], "_card_any": card_any, "_card_mine": card_mine}
+    t = entries[0] if entries else None
+    out["final_min"] = t["final"] if t else ""
+    out["final_method"] = t["method"] if t else ""
+    out["final_partner"] = t["via"]["partner"] if t else ""
+    out["final_flights"] = "-".join(t["via"]["flights"]) if t else ""
     for key in ("basis", "overall"):
         r = best[key]
         out[f"{key}_min"] = r["total"] if r else ""
@@ -191,6 +206,15 @@ def read_history(path: Path) -> List[Dict]:
 
 def append_history(path: Path, rows: List[Dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():  # 열이 추가된 경우 기존 파일을 새 헤더로 다시 쓴다
+        with path.open(encoding="utf-8", newline="") as f:
+            header = next(csv.reader(f), [])
+        if header != COLUMNS:
+            old = read_history(path)
+            with path.open("w", encoding="utf-8", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=COLUMNS, extrasaction="ignore")
+                w.writeheader()
+                w.writerows(old)
     new = not path.exists()
     with path.open("a", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=COLUMNS, extrasaction="ignore")
@@ -199,16 +223,21 @@ def append_history(path: Path, rows: List[Dict]) -> None:
         w.writerows(rows)
 
 
+def past_prices(history: List[Dict], scope: str) -> List[Dict]:
+    """같은 scope의 과거 기록 중 최종가가 있는 것. 최종가 도입 전 기록(일반가만 있음)은 비교하지 않는다."""
+    return [h for h in history if h["scope"] == scope and h.get(PRICE_KEY)]
+
+
 def evaluate(watch: Dict, row: Dict, history: List[Dict]) -> List[str]:
     """같은 scope의 과거 기록과 비교해 알림 사유 목록을 돌려준다."""
     rules = watch.get("alert", {})
-    cur = row["basis_min"]
+    cur = row[PRICE_KEY]
     if cur == "":
         return []
-    past = [h for h in history if h["scope"] == row["scope"] and h["basis_min"]]
+    past = past_prices(history, row["scope"])
     reasons = []
     if past:
-        prev = int(past[-1]["basis_min"])
+        prev = int(past[-1][PRICE_KEY])
         if rules.get("drop_pct") and prev and (prev - cur) / prev * 100 >= rules["drop_pct"]:
             reasons.append(f"직전 대비 {round((prev - cur) / prev * 100, 1)}% 하락")
         tgt = rules.get("target_price")
@@ -217,7 +246,7 @@ def evaluate(watch: Dict, row: Dict, history: List[Dict]) -> List[str]:
         days = rules.get("new_low_days")
         if days:
             since = datetime.now(timezone.utc) - timedelta(days=days)
-            window = [int(h["basis_min"]) for h in past if datetime.fromisoformat(h["ts_utc"]) >= since]
+            window = [int(h[PRICE_KEY]) for h in past if datetime.fromisoformat(h["ts_utc"]) >= since]
             if window and cur < min(window):
                 reasons.append(f"최근 {days}일 최저가 갱신 (이전 ₩{min(window):,})")
     elif rules.get("target_price") and cur <= rules["target_price"]:
@@ -226,10 +255,10 @@ def evaluate(watch: Dict, row: Dict, history: List[Dict]) -> List[str]:
 
 
 def change_text(cur, history: List[Dict], scope: str) -> str:
-    past = [h for h in history if h["scope"] == scope and h["basis_min"]]
+    past = past_prices(history, scope)
     if cur == "" or not past:
         return "첫 기록"
-    prev = int(past[-1]["basis_min"])
+    prev = int(past[-1][PRICE_KEY])
     if not prev or prev == cur:
         return "변동 없음"
     arrow = "🔻" if cur < prev else "🔺"
@@ -336,37 +365,37 @@ def build_embed(res: Dict) -> Dict:
     color = COLOR_FOUND if found else COLOR_NORMAL
     mark = "🔥" if found else "✈️"
 
-    if compact:   # 한 줄: 도시 · 1인 · 출국/귀국 시각 · 금액
-        b = top[0] if top else None
-        body = (f"{times_line(b)} · **{won(b['total'])}** · [예매하기]({naver_link(watch, b.get('itin_ids'))})"
-                if b else "조건에 맞는 항공편 없음")
+    if compact:   # 한 줄: 도시 · 1인 · 출국/귀국 시각 · 최종가(결제수단)
+        e = top[0] if top else None
+        body = (f"{times_line(e['via'])} · **{won(e['final'])}** ({e['method']}) · "
+                f"[예매하기]({naver_link(watch, e['via'].get('itin_ids'))})" if e else "조건에 맞는 항공편 없음")
         body += f" · [스카이스캐너]({skyscanner_link(watch)})"
         return {"color": color, "description": f"{mark} [**{title}**]({url}) · {body}"}
 
     lines = []
-    for i, r in enumerate(top):
-        party = f" ({pax}인 {won(r['total'] * pax)})" if pax > 1 else ""
-        link = naver_link(watch, r.get("itin_ids"))
-        combo = tuple(r["flights"])
-        card_txt = ""
-        for tag, cc in (("최저 카드", main["s"]["_card_any"].get(combo)),
-                        ("내 카드", main["s"]["_card_mine"].get(combo))):
-            if tag == "내 카드" and MY_CARDS and not cc:
-                card_txt += "\n　💳 내 카드: 할인 없음"
-            elif cc and cc["total"] < r["total"]:
-                card_txt += f"\n　💳 {tag}: {card_price(cc)}"
-        lines.append(f"{MEDALS[i]} **{won(r['total'])}**{party} · {naver.partner_name(r['partner'])} · [예매하기]({link})\n"
-                     f"　{itin_line(r)}{card_txt}")
+    for i, e in enumerate(top):
+        v = e["via"]   # 최종가를 만든 행 (일반 결제 또는 보유 카드)
+        party = f" ({pax}인 {won(e['final'] * pax)})" if pax > 1 else ""
+        link = naver_link(watch, v.get("itin_ids"))
+        extra = []
+        if e["mine"] is v and e["general"]:
+            extra.append(f"일반 결제 {won(e['general']['total'])}")
+        a = e["any"]
+        if a and a["total"] < e["final"]:
+            extra.append(f"최저 카드 {card_label(a['fare_type_name'])} {won(a['total'])}")
+        extra_txt = f"\n　💳 {' · '.join(extra)}" if extra else ""
+        lines.append(f"{MEDALS[i]} **{won(e['final'])}**{party} · {e['method']} · {naver.partner_name(v['partner'])}"
+                     f" · [예매하기]({link})\n　{itin_line(v)}{extra_txt}")
     desc = [watch_condition(watch), ""]
     desc += lines or ["조건에 맞는 항공편이 없습니다."]
     if top:
         desc.append(f"\n📈 1위 변동: {main['change'].replace(chr(10), ' · ')}")
 
     o = rows["overall"]
-    best = top[0]["total"] if top else None
+    best = top[0]["final"] if top else None
     if o and (best is None or o["total"] < best):
         desc.append(f"🌐 해외 OTA 포함 시 **{won(o['total'])}** · {naver.partner_name(o['partner'])}")
-    if found:
+    if main["reasons"]:
         desc.append("🔔 " + " / ".join(main["reasons"]))
     if not res["completed"]:
         desc.append("_일부 판매처 응답이 덜 모였습니다._")
@@ -413,11 +442,11 @@ def run_watch(watch: Dict, ts: str) -> Dict:
         s = summarize([r for r in plain if _match(r, flt)], [r for r in card if _match(r, flt)])
         row = {"ts_utc": ts, "scope": scope, "source": source, "completed": bool(completed), **s}
         out_rows.append(row)
-        prev = [h for h in history if h["scope"] == scope and h["basis_min"]]
-        dropped = bool(prev) and isinstance(s["basis_min"], int) and s["basis_min"] < int(prev[-1]["basis_min"])
+        prev = past_prices(history, scope)
+        dropped = bool(prev) and isinstance(s[PRICE_KEY], int) and s[PRICE_KEY] < int(prev[-1][PRICE_KEY])
         res["scopes"].append({"scope": scope, "s": s, "reasons": evaluate(watch, row, history),
-                              "change": change_text(s["basis_min"], history, scope), "dropped": dropped})
-        print(f"[{wid}/{scope}] 일반 {won(s['basis_min'])} | 해외포함 {won(s['overall_min'])} | 카드 {won(s['card_min'])}")
+                              "change": change_text(s[PRICE_KEY], history, scope), "dropped": dropped})
+        print(f"[{wid}/{scope}] 최종 {won(s['final_min'])} ({s['final_method'] or '-'}) | 일반 {won(s['basis_min'])} | 해외포함 {won(s['overall_min'])} | 카드 {won(s['card_min'])}")
     append_history(hist_path, out_rows)
     res.update(ok=True, completed=bool(completed))
     return res
