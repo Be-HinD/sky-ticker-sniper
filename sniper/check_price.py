@@ -50,17 +50,36 @@ def load_dotenv(path: Path = ROOT / ".env") -> None:
         os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
-def naver_link(watch: Dict, itin_ids: Optional[List[str]] = None) -> str:
-    """네이버 항공권 검색 페이지 링크. itin_ids를 주면 그 항공편 조합을 선택한 상태로 연다.
+NAVER_TIME_BUCKETS = [("0000", "0600"), ("0600", "0900"), ("0900", "1200"), ("1200", "1500"),
+                      ("1500", "1800"), ("1800", "2100"), ("2100", "2400")]
 
-    selectedFlight 형식(여정 ID를 '|'로 연결)은 네이버 웹 스크립트에서 확인한 비공식 형식이라 바뀔 수 있다.
+
+def naver_time_buckets(win: List[str]) -> str:
+    """출발 시각 범위 → 네이버 시간 필터 값. 네이버는 3시간 단위 구간만 지원하므로 범위와 겹치는 구간을 모두 고른다.
+    예: ["0800","1100"] → "06:00-09:00,09:00-12:00" """
+    a, b = win
+    picked = [f"{s[:2]}:{s[2:]}-{e[:2]}:{e[2:]}" for s, e in NAVER_TIME_BUCKETS if s <= b and e > a]
+    return ",".join(picked)
+
+
+def naver_link(watch: Dict, itin_ids: Optional[List[str]] = None) -> str:
+    """네이버 항공권 링크. 감시 조건의 출발 시간 필터(depTime0, depTime1 …)를 적용한다.
+    itin_ids를 주면 그 항공편 조합의 판매사 선택 화면으로 바로 연다.
+
+    selectedFlight 형식('1:여정ID:A01:HK:항공사,2:…')과 depTime 키는 네이버 웹 스크립트에서 확인한
+    비공식 형식이라 바뀔 수 있다.
     """
+    from urllib.parse import urlencode
     legs = "/".join(f"{l['from']}-{l['to']}-{l['date'].replace('-', '')}" for l in watch["legs"])
-    url = (f"https://flight.naver.com/flights/international/{legs}"
-           f"?adult={watch.get('adults', 1)}&fareType={watch.get('seat_class', 'Y')}")
+    q = {"adult": watch.get("adults", 1), "fareType": watch.get("seat_class", "Y"), "isDirect": "false"}
+    for i, win in enumerate((watch.get("flight_filter") or {}).get("dep_windows") or []):
+        if win:
+            q[f"depTime{i}"] = naver_time_buckets(win)
     if itin_ids and all(itin_ids):
-        url += "&selectType=concurrent&selectedFlight=" + "%7C".join(itin_ids)
-    return url
+        # 여정 ID 형식: YYYYMMDD + 출발공항3 + 도착공항3 + 항공사2 + 편명 → 항공사 코드는 14~15번째 글자
+        q["selectType"] = "concurrent"
+        q["selectedFlight"] = ",".join(f"{n}:{iid}:A01:HK:{iid[14:16]}" for n, iid in enumerate(itin_ids, 1))
+    return f"https://flight.naver.com/flights/international/{legs}?{urlencode(q)}"
 
 
 def skyscanner_link(watch: Dict) -> str:
