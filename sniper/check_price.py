@@ -20,6 +20,8 @@ CONFIG = ROOT / "config" / "routes.json"
 SNAP_DIR = ROOT / "data" / "snapshots"
 HIST_DIR = ROOT / "data" / "history"
 KEEP_SNAPSHOT_DAYS = 14
+TOP_N = 3
+MEDALS = ["🥇", "🥈", "🥉"]
 KST = timezone(timedelta(hours=9))
 WEEKDAY = "월화수목금토일"
 
@@ -85,7 +87,15 @@ def summarize(plain: List[Dict], card: List[Dict]) -> Dict:
         "overall": _best(no_card),
         "card": _best([r for r in card if r["is_card"]]),
     }
-    out = {"_rows": best}
+    # 항공편 조합별 최저가(공홈·국내 OTA, 카드 조건 없음) → 싼 순서 상위 N건
+    per_combo: Dict[tuple, Dict] = {}
+    for r in no_card:
+        if r["partner_type"] not in ("direct", "domestic"):
+            continue
+        k = tuple(r["flights"])
+        if k not in per_combo or r["total"] < per_combo[k]["total"]:
+            per_combo[k] = r
+    out = {"_rows": best, "_top": sorted(per_combo.values(), key=lambda r: r["total"])[:TOP_N]}
     for key in ("basis", "overall"):
         r = best[key]
         out[f"{key}_min"] = r["total"] if r else ""
@@ -196,16 +206,29 @@ def card_label(name: str) -> str:
     return name.split("/", 1)[1] if "/" in name else name
 
 
-def leg_text(row: Dict, i: int, cities: Dict[str, str], legs: List[Dict]) -> str:
-    leg = legs[i]
-    nxt = " (+1일)" if row.get("arr_dates") and row["arr_dates"][i] != row["dep_dates"][i] else ""
-    return (f"{row['leg_airlines'][i]} `{row['flights'][i]}`\n"
-            f"{hhmm(row['dep_times'][i])} {cities.get(leg['from'], leg['from'])} → "
-            f"{hhmm(row['arr_times'][i])} {cities.get(leg['to'], leg['to'])}{nxt}")
+LEG_TAGS = ["출국", "귀국"]
 
 
-def short_itin(row: Dict) -> str:
-    return " / ".join(f"{a} {hhmm(t)}" for a, t in zip(row["leg_airlines"], row["dep_times"]))
+def leg_tag(i: int, n: int) -> str:
+    return LEG_TAGS[i] if n == 2 and i < 2 else ("출발" if n == 1 else f"{i + 1}구간")
+
+
+def plus1(row: Dict, i: int) -> str:
+    return "(+1)" if row.get("arr_dates") and row["arr_dates"][i] != row["dep_dates"][i] else ""
+
+
+def itin_line(row: Dict) -> str:
+    """`출국` 제주항공 08:05→10:00 · `귀국` 에어서울 16:00→18:00"""
+    n = len(row["flights"])
+    return " · ".join(
+        f"`{leg_tag(i, n)}` {row['leg_airlines'][i]} {hhmm(row['dep_times'][i])}→{hhmm(row['arr_times'][i])}{plus1(row, i)}"
+        for i in range(n))
+
+
+def times_line(row: Dict) -> str:
+    """`출국` 08:30 · `귀국` 14:00 (간략형)"""
+    n = len(row["flights"])
+    return " · ".join(f"`{leg_tag(i, n)}` {hhmm(row['dep_times'][i])}" for i in range(n))
 
 
 def watch_title(watch: Dict, cities: Dict[str, str]) -> str:
@@ -217,12 +240,12 @@ def watch_title(watch: Dict, cities: Dict[str, str]) -> str:
 
 def watch_condition(watch: Dict) -> str:
     wins = (watch.get("flight_filter") or {}).get("dep_windows") or []
-    names = ["가는 편", "오는 편"] if watch["trip_type"] == "RT" else ["출발"]
+    n = len(watch["legs"])
     out = []
     for i, leg in enumerate(watch["legs"]):
         w = wins[i] if i < len(wins) and wins[i] else None
         span = f"{hhmm(w[0])}~{hhmm(w[1])} 출발" if w else "시간 무관"
-        out.append(f"**{names[i] if i < len(names) else f'{i + 1}구간'}** {md(leg['date'])} · {span}")
+        out.append(f"`{leg_tag(i, n)}` {md(leg['date'])} · {span}")
     return "\n".join(out)
 
 
@@ -230,57 +253,45 @@ def build_embed(res: Dict) -> Dict:
     watch, cities, pax = res["watch"], res["cities"], res["watch"].get("adults", 1)
     title = watch_title(watch, cities)
     url = naver_link(watch)
+    compact = watch.get("display") == "compact"
     if not res["ok"]:
         return {"title": f"⚠️ {title}", "url": url, "color": COLOR_FAIL,
-                "description": watch_condition(watch) + f"\n\n조회 실패: {res['error'][:300]}"}
+                "description": f"조회 실패: {res['error'][:300]}"}
 
     main = res["scopes"][0]          # 지정 조건이 있으면 그것, 없으면 노선 전체
-    route = res["scopes"][-1]
-    s, rows = main["s"], main["s"]["_rows"]
+    s, rows, top = main["s"], main["s"]["_rows"], main["s"]["_top"]
     found = bool(main["reasons"])
-    b = rows["basis"]
-    fields = []
-    if b:
-        total = f"\n{pax}인 {won(b['total'] * pax)}" if pax > 1 else ""
-        fields += [
-            {"name": "💰 최저가 (1인)", "value": f"**{won(b['total'])}**{total}", "inline": True},
-            {"name": "📈 변동", "value": main["change"], "inline": True},
-            {"name": "🏷️ 할인 조건", "value": "없음 (일반 결제)", "inline": True},
-        ]
-        names = ["🛫 가는 편", "🛬 오는 편"] if len(b["flights"]) == 2 else ["🛫 출발"]
-        for i, n in enumerate(names[:len(b["flights"])]):
-            fields.append({"name": n, "value": leg_text(b, i, cities, watch["legs"]), "inline": True})
-        fields.append({"name": "🛒 플랫폼", "value": naver.partner_name(b["partner"]), "inline": True})
-    else:
-        fields.append({"name": "💰 최저가", "value": "조건에 맞는 항공편이 없습니다.", "inline": False})
+    color = COLOR_FOUND if found else COLOR_NORMAL
+    mark = "🔥" if found else "✈️"
 
-    c = rows["card"]
-    if c and (not b or c["total"] < b["total"]):
-        total = f" ({pax}인 {won(c['total'] * pax)})" if pax > 1 else ""
-        fields.append({"name": "💳 카드 할인 시", "value":
-                       f"**{won(c['total'])}**{total}\n{card_label(c['fare_type_name'])} · "
-                       f"{naver.partner_name(c['partner'])}\n{short_itin(c)}", "inline": False})
+    if compact:   # 한 줄: 도시 · 1인 · 출국/귀국 시각 · 금액
+        b = top[0] if top else None
+        body = f"{times_line(b)} · **{won(b['total'])}**" if b else "조건에 맞는 항공편 없음"
+        return {"color": color, "description": f"{mark} [**{title}**]({url}) · {body}"}
 
-    notes = []
-    o = rows["overall"]
-    if o and b and o["total"] < b["total"]:
-        notes.append(f"해외 OTA 포함 최저 {won(o['total'])} · {naver.partner_name(o['partner'])} · {short_itin(o)}")
-    if route is not main and route["s"]["_rows"]["basis"]:
-        r = route["s"]["_rows"]["basis"]
-        notes.append(f"시간 무관 최저 {won(r['total'])} · {short_itin(r)}")
-    if notes:
-        fields.append({"name": "🔎 참고", "value": "\n".join(notes), "inline": False})
+    lines = []
+    for i, r in enumerate(top):
+        party = f" ({pax}인 {won(r['total'] * pax)})" if pax > 1 else ""
+        lines.append(f"{MEDALS[i]} **{won(r['total'])}**{party} · {naver.partner_name(r['partner'])}\n"
+                     f"　{itin_line(r)}")
+    desc = [watch_condition(watch), ""]
+    desc += lines or ["조건에 맞는 항공편이 없습니다."]
+    if top:
+        desc.append(f"\n📈 1위 변동: {main['change'].replace(chr(10), ' · ')}")
+
+    c, o = rows["card"], rows["overall"]
+    best = top[0]["total"] if top else None
+    if c and (best is None or c["total"] < best):
+        desc.append(f"💳 카드 할인 시 **{won(c['total'])}** · {card_label(c['fare_type_name'])} · "
+                    f"{naver.partner_name(c['partner'])}")
+    if o and (best is None or o["total"] < best):
+        desc.append(f"🌐 해외 OTA 포함 시 **{won(o['total'])}** · {naver.partner_name(o['partner'])}")
     if found:
-        fields.append({"name": "🔔 알림 사유", "value": "\n".join(main["reasons"]), "inline": False})
-    fields.append({"name": "🔗 구매", "value": f"[네이버 항공권에서 예약하기]({url})", "inline": False})
-
-    incomplete = "" if res["completed"] else "\n_일부 판매처 응답이 덜 모였습니다._"
-    return {
-        "title": f"{'🔥' if found else '✈️'} {title}", "url": url,
-        "color": COLOR_FOUND if found else COLOR_NORMAL,
-        "description": watch_condition(watch) + incomplete,
-        "fields": fields,
-    }
+        desc.append("🔔 " + " / ".join(main["reasons"]))
+    if not res["completed"]:
+        desc.append("_일부 판매처 응답이 덜 모였습니다._")
+    desc.append(f"🔗 [네이버 항공권에서 예약하기]({url})")
+    return {"title": f"{mark} {title}", "url": url, "color": color, "description": "\n".join(desc)[:4000]}
 
 
 # ---------- 실행 ----------
