@@ -1,0 +1,3 @@
+ts_utc,scope,source,completed,basis_min,basis_partner,basis_partner_type,basis_flights,basis_base,overall_min,overall_partner,overall_partner_type,overall_flights,card_min,card_partner,card_name,card_flights
+2026-11-28T08:01:39+00:00,filter,naver,True,458000,WEB001,domestic,WE0513-WE0512,278200,456527,SKP206,overseas,WE0513-WE0512,383100,WHY002,성인/KB국민 Less go카드(이용실적 충족 시),WE0513-WE0512
+2026-11-28T08:01:39+00:00,route,naver,True,423400,WHY002,domestic,7C1301-7C1302,212100,383697,SKP206,overseas,MM0712-MM0701,357500,WHY002,성인/KB국민 Less go카드(이용실적 충족 시),LJ0355-LJ0314

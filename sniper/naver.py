@@ -1,0 +1,131 @@
+"""네이버 항공권 내부(비공식) API 클라이언트.
+
+공식 API가 아니므로 형식이 바뀌거나 차단될 수 있다. 요청은 감시 대상당 최소한으로만 보낸다.
+"""
+import json
+import time
+from typing import Dict, List, Optional
+
+from primp import Client
+
+URL = "https://flight-api.naver.com/flight/international/searchFlights"
+HEADERS = {
+    "Content-Type": "application/json",
+    "Accept": "text/event-stream",
+    "Origin": "https://flight.naver.com",
+    "Referer": "https://flight.naver.com/",
+}
+
+# 판매처 코드 → 분류. 네이버 응답에는 이름이 없어 코드 앞 3글자로 "추정"한 값이다. 틀리면 여기서 고치면 된다.
+#   direct   : 항공사 직판(공홈)
+#   domestic : 국내 OTA
+#   overseas : 해외 OTA
+PARTNER_PREFIX = {
+    # 항공사 직판: 'A' + 항공사 코드 (A7C=제주항공, AZE=이스타, ALJ=진에어, ATW=트리니티(구 티웨이), AYP=에어프레미아, AJL=JAL ...)
+    "A7C": "direct", "AZE": "direct", "ALJ": "direct", "ATW": "direct",
+    "AYP": "direct", "AJL": "direct", "ABX": "direct", "ARS": "direct",
+    "AWE": "direct", "AKE": "direct", "AOZ": "direct",
+    # 해외 OTA (추정: EDR=eDreams, SKP=Kiwi(Skypicker), CTR=트립닷컴(Ctrip), BDC=Booking.com, GTG=Gotogate, AGD=Agoda)
+    "EDR": "overseas", "SKP": "overseas", "CTR": "overseas", "BDC": "overseas",
+    "GTG": "overseas", "AGD": "overseas", "ATK": "overseas",
+    # 국내 OTA (추정: MRT=마이리얼트립, HAT=하나투어, MOT=모두투어, ONT=온라인투어, WEB=웹투어, YEL=노랑풍선,
+    #               NIT=인터파크(NOL), LTT=롯데관광, JTB=JTB ...)
+    "MRT": "domestic", "HAT": "domestic", "MOT": "domestic", "ONT": "domestic",
+    "WEB": "domestic", "YEL": "domestic", "NIT": "domestic", "LTT": "domestic",
+    "KRT": "domestic", "HDT": "domestic", "HDP": "domestic", "TBK": "domestic",
+    "YNJ": "domestic", "WHY": "domestic", "VGT": "domestic", "JTB": "domestic",
+    # 확인 안 됨
+    "TOV": "unknown",
+}
+
+
+def classify_partner(code: str) -> str:
+    return PARTNER_PREFIX.get(code[:3], "unknown")
+
+
+def _body(watch: Dict, card: bool, initial: bool) -> Dict:
+    legs = watch["legs"]
+    return {
+        "adultCount": watch.get("adults", 1), "childCount": 0, "infantCount": 0,
+        "device": "pc", "isNonstop": False,
+        "itineraries": [{
+            "departureLocationCode": l["from"], "departureLocationType": "airport",
+            "arrivalLocationCode": l["to"], "arrivalLocationType": "airport",
+            "departureDate": l["date"].replace("-", ""),
+        } for l in legs],
+        "openReturnDays": 0, "seatClass": watch.get("seat_class", "Y"),
+        "tripType": watch["trip_type"], "initialRequest": initial,
+        "flightFilter": {
+            "filter": {
+                "airlines": [], "departureAirports": [[] for _ in legs],
+                "arrivalAirports": [[] for _ in legs], "departureTime": [], "fareTypes": [],
+                "flightDurationSeconds": [], "hasCardBenefit": card, "isIndividual": False,
+                "isLowCarbonEmission": False, "isSameAirlines": False,
+                "isSameDepArrAirport": False, "isTravelClub": False, "minFare": {},
+                "viaCount": [], "selectedItineraries": [],
+            },
+            "limit": 1000, "skip": 0, "sort": {"adultMinFare": 1},
+        },
+    }
+
+
+def _search(client: Client, watch: Dict, card: bool, tries: int = 10) -> Dict:
+    body = _body(watch, card, True)
+    last: Optional[Dict] = None
+    for _ in range(tries):
+        r = client.post(URL, headers=HEADERS, content=json.dumps(body).encode())
+        if r.status_code >= 400:
+            raise RuntimeError(f"naver HTTP {r.status_code}: {r.text[:200]}")
+        for line in r.text.splitlines():
+            if line.startswith("data:"):
+                try:
+                    last = json.loads(line[5:])
+                except ValueError:
+                    pass
+        if last and last.get("status", {}).get("isCompleted"):
+            return last
+        body["initialRequest"] = False
+        time.sleep(2)
+    if not last:
+        raise RuntimeError("naver: empty response")
+    return last  # 미완료라도 마지막 응답 반환 (status.isCompleted=False 로 기록됨)
+
+
+def fetch(watch: Dict) -> Dict:
+    """결제수단 무관(card=False)과 카드 혜택 포함(card=True) 두 번 조회해 원본을 반환."""
+    client = Client(impersonate="chrome_131")
+    client.get("https://flight.naver.com/")
+    return {"plain": _search(client, watch, False), "card": _search(client, watch, True)}
+
+
+def flatten(resp: Dict) -> List[Dict]:
+    """응답을 (여정 조합 × 판매처 × 운임유형) 행 목록으로 편다."""
+    st = resp.get("status", {})
+    airlines = st.get("airlinesCodeMap", {})
+    fare_types = st.get("fareTypesCodeMap", {}) or {}
+    legs = {i["itineraryId"]: i for i in resp.get("itineraries", [])}
+    rows = []
+    for fm in resp.get("fareMappings", []):
+        ids = fm["itineraryIds"].split("-")
+        if not all(i in legs for i in ids):
+            continue
+        segs = [legs[i]["segments"] for i in ids]
+        flights = [s[0]["marketingCarrier"]["airlineCode"] + s[0]["marketingCarrier"]["flightNumber"].zfill(4) for s in segs]
+        for f in fm["fares"]:
+            a = f["adult"]
+            total = a["totalFare"]
+            tax, q = a.get("tax", 0) or 0, a.get("qCharge", 0) or 0
+            ftype = f.get("fareType", "")
+            rows.append({
+                "flights": flights,
+                "airline": airlines.get(segs[0][0]["marketingCarrier"]["airlineCode"], ""),
+                "dep_times": [s[0]["departure"]["time"] for s in segs],
+                "stops": [len(s) - 1 for s in segs],
+                "partner": f["partnerCode"],
+                "partner_type": classify_partner(f["partnerCode"]),
+                "fare_type": ftype,
+                "fare_type_name": (fare_types.get(ftype) or {}).get("name", ""),
+                "is_card": "/" in ftype,
+                "total": total, "tax": tax, "qcharge": q, "base": total - tax - q,
+            })
+    return rows

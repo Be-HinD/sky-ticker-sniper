@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>항공권 가격 구조</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f3f6fa; --panel: #fff; --ink: #182438; --muted: #4a5a6d; --line: #cfd8e4;
+    --direct: #08614d; --direct-bg: #e5f5ef;
+    --ota: #8b460c; --ota-bg: #fff0dd;
+    --meta: #334f9d; --meta-bg: #eaf0ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111722; --panel: #192332; --ink: #edf3fa; --muted: #b8c6d8; --line: #46566e;
+      --direct: #91e0c6; --direct-bg: #193830;
+      --ota: #ffcc93; --ota-bg: #432e20;
+      --meta: #bacbff; --meta-bg: #252f55;
+    }
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.6 system-ui, "Malgun Gothic", sans-serif; }
+  main { width: min(74rem, 100%); margin: auto; padding: clamp(.75rem, 4vw, 3rem); }
+  h1, h2, h3, p, dl, dd { margin: 0; }
+  h1 { font-size: clamp(2rem, 6vw, 3.35rem); line-height: 1.16; letter-spacing: -.045em; }
+  h2 { font-size: clamp(1.25rem, 4vw, 1.65rem); line-height: 1.35; margin-bottom: .85rem; }
+  h3 { font-size: 1.15rem; color: var(--accent); }
+  h3 small { font-weight: 500; }
+  header p, p + p, .grid + p, ul + p { margin-top: .5rem; }
+  section { margin-top: clamp(1.6rem, 4vw, 2.5rem); }
+  .panel, .card { background: var(--panel); border: 1px solid var(--line); border-radius: .85rem; }
+  .panel, .card { padding: clamp(.75rem, 2vw, 1.25rem); }
+  .grid { display: grid; gap: .85rem; }
+  .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .direct { --accent: var(--direct); --tint: var(--direct-bg); }
+  .ota { --accent: var(--ota); --tint: var(--ota-bg); }
+  .meta { --accent: var(--meta); --tint: var(--meta-bg); }
+  .card { border-top: .25rem solid var(--accent); }
+  .note, header p { color: var(--muted); }
+  .note { font-size: .88rem; }
+  .service-icons { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0 .55rem; }
+  .service-brand {
+    display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .55rem .25rem .25rem;
+    border-radius: .55rem; background: var(--tint); color: var(--accent);
+    font-size: .88rem; font-weight: 750; letter-spacing: -.025em; white-space: nowrap;
+  }
+  .service-icon { width: 1.65rem; height: 1.65rem; flex: none; }
+  .node {
+    padding: .5rem .65rem; border: 1px solid var(--line); border-radius: .55rem;
+    background: var(--tint, var(--panel)); text-align: center; overflow-wrap: anywhere;
+  }
+  .node strong, dd { color: var(--accent, var(--ink)); font-weight: 750; }
+  .down { color: var(--accent); text-align: center; font-size: 1.2rem; font-weight: 750; line-height: 1.5; }
+  .quotes { text-align: start; font-size: .88rem; }
+  .quotes div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .15rem .55rem; }
+  .quotes div + div { border-top: 1px solid var(--line); margin-top: .3rem; padding-top: .3rem; }
+  dd { white-space: nowrap; }
+  ul { margin: 0; padding-inline-start: 1.25rem; }
+  li + li { margin-top: .25rem; }
+  @media (min-width: 55.01rem) {
+    .start { position: relative; }
+    .start::after {
+      content: ""; position: absolute; left: 50%; top: 100%; height: .75rem;
+      border-left: 1px solid var(--line);
+    }
+    .three { position: relative; padding-top: .75rem; }
+    .three::before {
+      content: ""; position: absolute;
+      inset: .75rem calc((100% - 1.7rem) / 6) auto;
+      border-top: 1px solid var(--line);
+    }
+  }
+  @media (max-width: 55rem) {
+    .three {
+      grid-template-columns: minmax(0, 1fr);
+      position: relative; padding: .7rem 0 0 1.2rem;
+    }
+    .three::before {
+      content: ""; position: absolute; inset: 0 auto 0 .35rem;
+      border-left: 1px solid var(--line);
+    }
+    .path { position: relative; }
+    .path > .down {
+      position: absolute; right: 100%; top: .7rem; width: 1.2rem;
+      transform: rotate(-90deg);
+    }
+    .path:last-child::before {
+      content: ""; position: absolute; top: 1.9rem; bottom: 0;
+      left: -.85rem; width: 1px; background: var(--bg);
+    }
+  }
+
+  .price-infographic { aspect-ratio: 16 / 9; display: grid; align-content: space-between; gap: 1rem; }
+  .price-infographic header { text-align: center; }
+  .price-infographic h2 { font-size: clamp(1.55rem, 4vw, 2.4rem); margin-bottom: 0; }
+  .price-infographic header p { margin-top: .2rem; }
+  .cause-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cause-time { --accent: var(--meta); --tint: var(--meta-bg); }
+  .cause-stock { --accent: var(--ota); --tint: var(--ota-bg); }
+  .cause-session { --accent: #693aaa; --tint: #f4ebff; }
+  @media (prefers-color-scheme: dark) {
+    .cause-session { --accent: #dec1ff; --tint: #392752; }
+  }
+  .cause { display: flex; flex-direction: column; gap: .65rem; }
+  .cause h3 { line-height: 1.35; }
+  .cause h3 small { display: block; margin-top: .2rem; color: var(--muted); }
+  .cause-flow { display: grid; gap: .15rem; margin: 0; padding: 0; list-style: none; }
+  .cause-flow li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; align-items: center; gap: .3rem; margin: 0; padding: .3rem; font-size: .85rem; }
+  .cause-flow li + li { border-top: 1px solid var(--line); }
+  .cause-flow strong { white-space: nowrap; }
+  .cause-flow .result { background: var(--tint); color: var(--accent); border-radius: .35rem; }
+  .line-icon { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: var(--accent); }
+  .stock-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: .2rem; }
+  .stock-step { display: flex; flex-direction: column; align-items: center; padding: .3rem .15rem; text-align: center; border: 1px solid var(--line); border-radius: .35rem .35rem 0 0; font-size: .8rem; min-height: 6.4rem; }
+  .stock-step:nth-child(1) { min-height: 4.4rem; background: var(--bg); color: var(--muted); }
+  .stock-step:nth-child(2) { min-height: 5.4rem; background: var(--tint); color: var(--accent); border-color: var(--accent); }
+  .stock-step:nth-child(4) { min-height: 7.4rem; }
+  .session-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; font-size: .84rem; }
+  .session-pair span { display: block; }
+  .session-factors { font-size: .84rem; }
+  .cause-message { margin-top: auto; color: var(--accent); font-weight: 700; font-size: .9rem; }
+  .conclusion-arrows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); text-align: center; font-size: 1.2rem; font-weight: 750; }
+  .conclusion-arrows span { color: var(--accent); }
+  .conclusion { text-align: center; }
+  .conclusion strong { display: block; font-size: clamp(1rem, 2.5vw, 1.35rem); }
+  .conclusion p { margin-top: .2rem; }
+  @media (max-width: 58rem) {
+    .price-infographic { aspect-ratio: auto; }
+    .cause-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>항공권 가격 구조</h1>
+  </header>
+
+  <section aria-labelledby="paths">
+    <h2 id="paths">어디에서 보느냐에 따라 달라지는 가격</h2>
+    <div class="node start"><strong>같은 항공편 검색</strong></div>
+    <div class="grid three">
+      <div class="path direct">
+        <div class="down" aria-hidden="true">↓</div>
+        <article class="card">
+          <h3>공홈 <small>항공사</small></h3>
+          <div class="service-icons">
+            <span class="service-brand"><svg class="service-icon" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="8" fill="#f4f8ff"/><circle cx="18" cy="18" r="11" fill="#064988"/><path d="M7 18a11 11 0 0 1 22 0c-2.7 2.8-7.4 3-11 0s-8.3-2.8-11 0Z" fill="#e72e44"/></svg><span>대한항공</span></span>
+          </div>
+          <p>항공사 자체 운임과 독점 특가를 제공합니다.</p>
+          <div class="down" aria-hidden="true">↓</div>
+          <div class="node"><strong>₩181,000</strong><br><small>집에어 공홈 운임 · Google Flights와 스카이스캐너에서 확인</small></div>
+        </article>
+      </div>
+      <div class="path ota">
+        <div class="down" aria-hidden="true">↓</div>
+        <article class="card">
+          <h3>OTA <small>온라인 여행사</small></h3>
+          <div class="service-icons">
+            <span class="service-brand"><svg class="service-icon" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="8" fill="#2456f5"/><path d="M9 11h18v4h-7v12h-4V15H9z" fill="#fff"/><circle cx="27" cy="25" r="2.4" fill="#ffcf48"/></svg><span>트립닷컴</span></span>
+          </div>
+          <p>판매처별 마진·쿠폰·할인 정책에 따라 공홈보다 저렴할 수 있습니다. 추가 수수료와 변경·환불 조건을 확인하세요.</p>
+          <div class="down" aria-hidden="true">↓</div>
+          <div class="node"><strong>₩185,800</strong><br><small>트립닷컴 직접 접속</small></div>
+        </article>
+      </div>
+      <div class="path meta">
+        <div class="down" aria-hidden="true">↓</div>
+        <article class="card">
+          <h3>메타서치 <small>가격 비교 플랫폼</small></h3>
+          <div class="service-icons">
+            <span class="service-brand"><svg class="service-icon" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="8" fill="#03aa55"/><path d="M10 9h5.6l5.3 8.2V9H26v18h-5.6l-5.3-8.2V27H10z" fill="#fff"/></svg><span>네이버</span></span>
+            <span class="service-brand"><svg class="service-icon" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="8" fill="#0770e3"/><path d="M7 24h22M11 21a7 7 0 0 1 14 0M18 8v3m-8 1 2 2m14-2-2 2" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg><span>스카이스캐너</span></span>
+          </div>
+          <p>항공사와 OTA 가격을 한눈에 비교합니다. 경유 할인(예: 네이버 항공권 카드사 할인)이나 실시간 가격 변동으로 표시가가 달라질 수 있습니다.</p>
+          <div class="down" aria-hidden="true">↓</div>
+          <div class="node">
+            <dl class="quotes">
+              <div><dt>네이버 → 트립닷컴</dt><dd>₩183,000</dd></div>
+              <div><dt>스카이스캐너 → 트립닷컴</dt><dd>₩184,000</dd></div>
+              <div><dt>Google Flights → 집에어</dt><dd>₩181,000</dd></div>
+            </dl>
+          </div>
+          <div class="down" aria-hidden="true">↓</div>
+          <div class="node">판매처로 이동해 결제</div>
+        </article>
+      </div>
+    </div>
+    <p class="note">네이버의 트립닷컴 표기는 파트너 코드로 추정했습니다.</p>
+  </section>
+
+  <section class="panel price-infographic" aria-labelledby="price-causes">
+    <header>
+      <h2 id="price-causes">같은 상품, 왜 가격이 다를까?</h2>
+      <p>예약 가격이 달라지는 3가지 원인</p>
+    </header>
+
+    <div class="grid cause-grid">
+      <article class="card cause cause-time">
+        <h3>시간의 차이<small>캐시 데이터</small></h3>
+        <p class="note">플랫폼은 이전 검색 가격을 저장해 재사용합니다.</p>
+        <ol class="cause-flow">
+          <li><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg><span>과거 가격 저장</span><strong>150,000원</strong></li>
+          <li><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>↓ 검색 화면 표시</span><strong>150,000원</strong></li>
+          <li><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5m-4 5a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/></svg><span>↓ 실시간 가격 조회</span></li>
+          <li class="result"><span aria-hidden="true"></span><span>↓ 실제 결제 가격</span><strong>180,000원</strong></li>
+        </ol>
+        <p class="cause-message">검색가와 결제가는 다를 수 있음</p>
+      </article>
+
+      <article class="card cause cause-stock">
+        <h3>재고의 차이<small>운임 등급(버킷)</small></h3>
+        <p class="note">같은 이코노미 좌석에도 운임별 판매 수량이 있습니다.</p>
+        <div class="stock-steps" aria-label="운임 등급별 가격 예시">
+          <div class="stock-step">A등급<strong>15만원</strong><small>소진</small></div>
+          <div class="stock-step">B등급<strong>18만원</strong><small>판매 중</small></div>
+          <div class="stock-step">C등급<strong>22만원</strong></div>
+          <div class="stock-step">D등급<strong>30만원</strong></div>
+        </div>
+        <p class="cause-message">저가 등급 소진 → 가격 상승<br>저가 등급 재개방 → 가격 하락</p>
+      </article>
+
+      <article class="card cause cause-session">
+        <h3>조건의 차이<small>일반 창과 시크릿 창 · 아고다 예시</small></h3>
+        <div class="session-pair">
+          <div class="node"><strong>일반 창</strong><span>기존 쿠키</span><span>↓ 로그인 시 회원·VIP 요금 표시</span></div>
+          <div class="node"><strong>시크릿 창</strong><span>새 세션</span><span>↓ 로그인 전 비회원 요금 표시</span></div>
+        </div>
+        <p class="session-factors">직접 접속·제휴 링크, PC·앱·접속 국가, 세금·수수료 포함 여부에 따라 표시가가 달라질 수 있습니다.</p>
+        <p class="cause-message">시크릿 창 가격은 더 낮거나 높을 수 있습니다.</p>
+      </article>
+    </div>
+
+    <footer class="conclusion">
+      <div class="conclusion-arrows" aria-hidden="true">
+        <span class="cause-time">↘</span><span class="cause-stock">↓</span><span class="cause-session">↙</span>
+      </div>
+      <strong>최종 결제 금액을 비교하자</strong>
+      <p>같은 예약 조건에서 세금·수수료를 포함한 총액을 비교합니다.</p>
+      <p class="note">이 모식도의 금액은 설명용 가상 예시입니다.</p>
+    </footer>
+  </section>
+</main>
+</body>
+</html>

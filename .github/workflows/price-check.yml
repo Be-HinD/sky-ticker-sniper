@@ -1,0 +1,47 @@
+name: price-check
+
+on:
+  schedule:
+    - cron: "7 * * * *"   # 매시 7분 (정각 혼잡 회피, 실제 실행은 수 분~수십 분 밀릴 수 있음)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: price-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Check prices
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python -m sniper.check_price
+      # 원본 스냅샷은 실행당 수백 KB라 git에 넣으면 저장소가 계속 커진다 → 아티팩트로 14일 보관
+      - name: Upload raw snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshots-${{ github.run_id }}
+          path: data/snapshots/
+          retention-days: 14
+          if-no-files-found: ignore
+      # 가격 기록(CSV)만 커밋
+      - name: Commit history
+        if: always()
+        run: |
+          git config user.name "price-bot"
+          git config user.email "price-bot@users.noreply.github.com"
+          git add data/history/
+          git diff --cached --quiet || git commit -m "data: price history $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push
