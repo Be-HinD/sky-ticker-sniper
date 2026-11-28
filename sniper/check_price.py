@@ -103,13 +103,24 @@ def _best(rows: List[Dict]) -> Optional[Dict]:
     return min(rows, key=lambda r: r["total"]) if rows else None
 
 
+MY_CARDS: List[str] = []   # routes.json의 my_cards. 비어 있으면 모든 카드 할인을 본다.
+
+
+def my_card(row: Dict) -> bool:
+    """보유 카드로 받을 수 있는 할인인지. 카드 이름에 my_cards 항목이 포함되면 해당."""
+    if not row["is_card"]:
+        return False
+    name = row["fare_type_name"].split("/", 1)[-1]
+    return not MY_CARDS or any(c in name for c in MY_CARDS)
+
+
 def summarize(plain: List[Dict], card: List[Dict]) -> Dict:
     """(1) 직판+국내 OTA 최저(알림 기준) (2) 해외 포함 전체 최저 (3) 카드 할인 최저."""
     no_card = [r for r in plain if not r["is_card"]]
     best = {
         "basis": _best([r for r in no_card if r["partner_type"] in ("direct", "domestic")]),
         "overall": _best(no_card),
-        "card": _best([r for r in card if r["is_card"]]),
+        "card": _best([r for r in card if my_card(r)]),
     }
     # 항공편 조합별 최저가(공홈·국내 OTA, 카드 조건 없음) → 싼 순서 상위 N건
     per_combo: Dict[tuple, Dict] = {}
@@ -119,7 +130,19 @@ def summarize(plain: List[Dict], card: List[Dict]) -> Dict:
         k = tuple(r["flights"])
         if k not in per_combo or r["total"] < per_combo[k]["total"]:
             per_combo[k] = r
-    out = {"_rows": best, "_top": sorted(per_combo.values(), key=lambda r: r["total"])[:TOP_N]}
+    # 항공편 조합별 카드 할인 최저: 모든 카드 중 최저 / 보유 카드(my_cards) 중 최저
+    card_any: Dict[tuple, Dict] = {}
+    card_mine: Dict[tuple, Dict] = {}
+    for r in card:
+        if not r["is_card"]:
+            continue
+        k = tuple(r["flights"])
+        if k not in card_any or r["total"] < card_any[k]["total"]:
+            card_any[k] = r
+        if my_card(r) and (k not in card_mine or r["total"] < card_mine[k]["total"]):
+            card_mine[k] = r
+    out = {"_rows": best, "_top": sorted(per_combo.values(), key=lambda r: r["total"])[:TOP_N],
+           "_card_any": card_any, "_card_mine": card_mine}
     for key in ("basis", "overall"):
         r = best[key]
         out[f"{key}_min"] = r["total"] if r else ""
@@ -226,6 +249,12 @@ def md(d: str) -> str:
     return f"{x.month}/{x.day}({WEEKDAY[x.weekday()]})"
 
 
+def card_price(row: Dict, pax: int) -> str:
+    """'신한카드 **₩481,500** (3인 ₩1,444,500) · 와이페이모어'"""
+    party = f" ({pax}인 {won(row['total'] * pax)})" if pax > 1 else ""
+    return f"{card_label(row['fare_type_name'])} **{won(row['total'])}**{party} · {naver.partner_name(row['partner'])}"
+
+
 def card_label(name: str) -> str:
     return name.split("/", 1)[1] if "/" in name else name
 
@@ -299,18 +328,23 @@ def build_embed(res: Dict) -> Dict:
     for i, r in enumerate(top):
         party = f" ({pax}인 {won(r['total'] * pax)})" if pax > 1 else ""
         link = naver_link(watch, r.get("itin_ids"))
+        combo = tuple(r["flights"])
+        card_txt = ""
+        for tag, cc in (("최저 카드", main["s"]["_card_any"].get(combo)),
+                        ("내 카드", main["s"]["_card_mine"].get(combo))):
+            if tag == "내 카드" and MY_CARDS and not cc:
+                card_txt += "\n　💳 내 카드: 할인 없음"
+            elif cc and cc["total"] < r["total"]:
+                card_txt += f"\n　💳 {tag}: {card_price(cc, pax)}"
         lines.append(f"{MEDALS[i]} **{won(r['total'])}**{party} · {naver.partner_name(r['partner'])} · [예매하기]({link})\n"
-                     f"　{itin_line(r)}")
+                     f"　{itin_line(r)}{card_txt}")
     desc = [watch_condition(watch), ""]
     desc += lines or ["조건에 맞는 항공편이 없습니다."]
     if top:
         desc.append(f"\n📈 1위 변동: {main['change'].replace(chr(10), ' · ')}")
 
-    c, o = rows["card"], rows["overall"]
+    o = rows["overall"]
     best = top[0]["total"] if top else None
-    if c and (best is None or c["total"] < best):
-        desc.append(f"💳 카드 할인 시 **{won(c['total'])}** · {card_label(c['fare_type_name'])} · "
-                    f"{naver.partner_name(c['partner'])}")
     if o and (best is None or o["total"] < best):
         desc.append(f"🌐 해외 OTA 포함 시 **{won(o['total'])}** · {naver.partner_name(o['partner'])}")
     if found:
@@ -373,7 +407,9 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     load_dotenv()
     test = "--test" in sys.argv
-    watches = json.loads(CONFIG.read_text(encoding="utf-8"))["watches"]
+    cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    watches = cfg["watches"]
+    MY_CARDS[:] = cfg.get("my_cards") or []
     now = datetime.now(timezone.utc).replace(microsecond=0)
     ts = now.isoformat()
     results = []
