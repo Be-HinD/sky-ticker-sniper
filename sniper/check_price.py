@@ -58,7 +58,8 @@ def naver_time_buckets(win: List[str]) -> str:
     """출발 시각 범위 → 네이버 시간 필터 값. 네이버는 3시간 단위 구간만 지원하므로 범위와 겹치는 구간을 모두 고른다.
     예: ["0800","1100"] → "06:00-09:00,09:00-12:00" """
     a, b = win
-    picked = [f"{s[:2]}:{s[2:]}-{e[:2]}:{e[2:]}" for s, e in NAVER_TIME_BUCKETS if s <= b and e > a]
+    # 구간 [s, e)가 범위 [a, b]와 겹치는지. 범위 끝이 구간 시작과 정확히 같으면(예: 12:00) 그 구간은 제외
+    picked = [f"{s[:2]}:{s[2:]}-{e[:2]}:{e[2:]}" for s, e in NAVER_TIME_BUCKETS if s < b and e > a]
     return ",".join(picked)
 
 
