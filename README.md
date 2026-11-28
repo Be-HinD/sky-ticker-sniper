@@ -14,6 +14,7 @@
 5. 매 실행마다 현재 최저가 요약 1건을 Discord로 전송 (하루 약 24건). 가격 알림은 요약과 별도로 빨간 카드로 전송
 
 `flight_filter`가 있으면 지정 항공편(`scope=filter`)과 노선 전체(`scope=route`)를 둘 다 기록한다.
+가격은 1인 기준이다(네이버가 인원수와 무관하게 1인 운임을 준다). `adults`가 2 이상이면 요약에 인원 수만큼 곱한 총액을 함께 표시한다.
 
 ## 로컬 실행
 ```
@@ -39,7 +40,7 @@ python -m sniper.check_price --test   # 가격 알림은 화면에만, 요약 1�
   "trip_type": "OW",                       // OW | RT
   "adults": 1, "seat_class": "Y",
   "legs": [{"from": "GMP", "to": "CJU", "date": "2027-03-01"}],
-  "flight_filter": {"flights": ["LJ0301"]},   // 선택: 항공편 번호(구간 순서대로) / dep_times ["1445","1145"] / airline "파라타"
+  "flight_filter": {"dep_windows": [["0800","1100"], ["1300","1600"]]},   // 선택: 구간별 출발 시각 범위(HHMM, 양끝 포함) / flights ["WE0513","WE0512"] / dep_times ["1445","1145"] / airline "제주항공"
   "alert": {"drop_pct": 10, "target_price": 50000, "new_low_days": 7}
 }
 ```

@@ -23,6 +23,7 @@ KEEP_SNAPSHOT_DAYS = 14
 COLUMNS = [
     "ts_utc", "scope", "source", "completed",
     "basis_min", "basis_partner", "basis_partner_type", "basis_flights", "basis_base",
+    "basis_airline", "basis_times",
     "overall_min", "overall_partner", "overall_partner_type", "overall_flights",
     "card_min", "card_partner", "card_name", "card_flights",
 ]
@@ -56,6 +57,10 @@ def _match(row: Dict, flt: Optional[Dict]) -> bool:
         return False
     if flt.get("airline") and flt["airline"] not in row["airline"]:
         return False
+    # 구간별 출발 시각 범위 (HHMM, 양끝 포함). 예: [["0800","1100"], ["1300","1600"]]
+    for win, t in zip(flt.get("dep_windows") or [], row["dep_times"]):
+        if win and not (win[0] <= t <= win[1]):
+            return False
     return True
 
 
@@ -76,6 +81,8 @@ def summarize(plain: List[Dict], card: List[Dict]) -> Dict:
         out[f"{key}_partner_type"] = r["partner_type"] if r else ""
         out[f"{key}_flights"] = "-".join(r["flights"]) if r else ""
     out["basis_base"] = basis["base"] if basis else ""
+    out["basis_airline"] = basis["airline"] if basis else ""
+    out["basis_times"] = "/".join(basis["dep_times"]) if basis else ""
     out["card_min"] = cardb["total"] if cardb else ""
     out["card_partner"] = cardb["partner"] if cardb else ""
     out["card_name"] = cardb["fare_type_name"] if cardb else ""
@@ -188,10 +195,13 @@ def run_watch(watch: Dict, ts: str, report: List[str]) -> bool:
         s = summarize([r for r in plain if _match(r, flt)], [r for r in card if _match(r, flt)])
         row = {"ts_utc": ts, "scope": scope, "source": source, "completed": bool(completed), **s}
         out_rows.append(row)
-        label = "지정 항공편" if scope == "filter" else "노선 전체"
+        label = "지정 조건" if scope == "filter" else "노선 전체"
+        pax = watch.get("adults", 1)
+        party = f" → {pax}인 {_fmt(s['basis_min'] * pax)}" if pax > 1 and isinstance(s["basis_min"], int) else ""
         lines.append(
-            f"  [{label}] 직판·국내OTA {_fmt(s['basis_min'])} ({s['basis_partner'] or '-'}) | "
-            f"전체 {_fmt(s['overall_min'])} ({s['overall_partner'] or '-'}/{s['overall_partner_type'] or '-'}) | "
+            f"  [{label}] 1인 {_fmt(s['basis_min'])}{party} · {s['basis_airline'] or '-'} "
+            f"{s['basis_flights'] or '-'} ({s['basis_times'] or '-'}) · {s['basis_partner'] or '-'}\n"
+            f"      해외OTA 포함 {_fmt(s['overall_min'])} ({s['overall_partner'] or '-'}) | "
             f"카드 {_fmt(s['card_min'])} ({s['card_name'] or '-'})"
         )
         reasons = evaluate(watch, row, history)
@@ -199,8 +209,9 @@ def run_watch(watch: Dict, ts: str, report: List[str]) -> bool:
             embed = notify.price_embed(f"{wid} · {label}", naver_link(watch), [
                 ("구간", route),
                 ("변동", _change(s["basis_min"], history, scope)),
-                ("직판·국내OTA 최저 (알림 기준)",
-                 f"{_fmt(s['basis_min'])} · {s['basis_partner']} · {s['basis_flights']} · 운임 {_fmt(s['basis_base'])}"),
+                ("직판·국내OTA 최저 (알림 기준, 1인)",
+                 f"{_fmt(s['basis_min'])}{party} · {s['basis_airline']} {s['basis_flights']} ({s['basis_times']}) · "
+                 f"{s['basis_partner']} · 운임 {_fmt(s['basis_base'])}"),
                 ("전체 최저 (해외 OTA 포함)",
                  f"{_fmt(s['overall_min'])} · {s['overall_partner']}({s['overall_partner_type']}) · {s['overall_flights']}"),
                 ("카드 할인 최저", f"{_fmt(s['card_min'])} · {s['card_name']} · {s['card_partner']}"),

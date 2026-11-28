@@ -1,35 +1,38 @@
 {
   "watches": [
     {
-      "id": "icn-kix-1229-0103-parata",
+      "id": "icn-kix-1229-0103-3pax",
       "trip_type": "RT",
-      "adults": 1,
+      "adults": 3,
       "seat_class": "Y",
       "legs": [
         {"from": "ICN", "to": "KIX", "date": "2026-12-29"},
         {"from": "KIX", "to": "ICN", "date": "2027-01-03"}
       ],
       "flight_filter": {
-        "flights": ["WE0513", "WE0512"]
+        "dep_windows": [["0800", "1100"], ["1300", "1600"]]
       },
       "alert": {
         "drop_pct": 10,
-        "target_price": 300000,
+        "target_price": null,
         "new_low_days": 7
       }
     },
     {
-      "id": "icn-nrt-0115",
-      "trip_type": "OW",
-      "adults": 1,
+      "id": "pus-kix-1229-0103-3pax",
+      "trip_type": "RT",
+      "adults": 3,
       "seat_class": "Y",
       "legs": [
-        {"from": "ICN", "to": "NRT", "date": "2027-01-15"}
+        {"from": "PUS", "to": "KIX", "date": "2026-12-29"},
+        {"from": "KIX", "to": "PUS", "date": "2027-01-03"}
       ],
-      "flight_filter": null,
+      "flight_filter": {
+        "dep_windows": [["0800", "1100"], ["1300", "1600"]]
+      },
       "alert": {
         "drop_pct": 10,
-        "target_price": 150000,
+        "target_price": null,
         "new_low_days": 7
       }
     }
