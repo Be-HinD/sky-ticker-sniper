@@ -63,6 +63,24 @@ def naver_link(watch: Dict, itin_ids: Optional[List[str]] = None) -> str:
     return url
 
 
+def skyscanner_link(watch: Dict) -> str:
+    """같은 조건(인원, 출발 시각 범위)으로 여는 스카이스캐너 검색 링크.
+
+    departure-times는 구간별 '시작분-끝분'(자정 기준 분)을 쉼표로 연결한 형식이다.
+    """
+    legs = watch["legs"]
+    path = f"{legs[0]['from'].lower()}/{legs[0]['to'].lower()}/" + "/".join(
+        l["date"].replace("-", "")[2:] for l in legs[:2 if watch["trip_type"] == "RT" else 1])
+    cabin = {"Y": "economy", "W": "premiumeconomy", "C": "business", "F": "first"}.get(watch.get("seat_class", "Y"), "economy")
+    url = (f"https://www.skyscanner.co.kr/transport/flights/{path}/"
+           f"?adultsv2={watch.get('adults', 1)}&cabinclass={cabin}&rtn={1 if watch['trip_type'] == 'RT' else 0}")
+    wins = (watch.get("flight_filter") or {}).get("dep_windows") or []
+    if wins and all(wins):
+        mins = lambda t: int(t[:2]) * 60 + int(t[2:])
+        url += "&departure-times=" + ",".join(f"{mins(a)}-{mins(b)}" for a, b in wins)
+    return url
+
+
 # ---------- 필터와 최저가 계산 ----------
 
 def _match(row: Dict, flt: Optional[Dict]) -> bool:
@@ -274,6 +292,7 @@ def build_embed(res: Dict) -> Dict:
         b = top[0] if top else None
         body = (f"{times_line(b)} · **{won(b['total'])}** · [예매하기]({naver_link(watch, b.get('itin_ids'))})"
                 if b else "조건에 맞는 항공편 없음")
+        body += f" · [스카이스캐너]({skyscanner_link(watch)})"
         return {"color": color, "description": f"{mark} [**{title}**]({url}) · {body}"}
 
     lines = []
@@ -298,7 +317,7 @@ def build_embed(res: Dict) -> Dict:
         desc.append("🔔 " + " / ".join(main["reasons"]))
     if not res["completed"]:
         desc.append("_일부 판매처 응답이 덜 모였습니다._")
-    desc.append(f"🔗 [전체 검색 결과 보기]({url})")
+    desc.append(f"🔗 [네이버 전체 결과]({url}) · [스카이스캐너에서 비교]({skyscanner_link(watch)})")
     return {"title": f"{mark} {title}", "url": url, "color": color, "description": "\n".join(desc)[:4000]}
 
 
