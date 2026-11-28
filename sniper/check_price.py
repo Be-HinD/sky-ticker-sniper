@@ -332,7 +332,7 @@ def build_embed(res: Dict) -> Dict:
 
     main = res["scopes"][0]          # 지정 조건이 있으면 그것, 없으면 노선 전체
     s, rows, top = main["s"], main["s"]["_rows"], main["s"]["_top"]
-    found = bool(main["reasons"])
+    found = main.get("dropped") or bool(main["reasons"])
     color = COLOR_FOUND if found else COLOR_NORMAL
     mark = "🔥" if found else "✈️"
 
@@ -413,8 +413,10 @@ def run_watch(watch: Dict, ts: str) -> Dict:
         s = summarize([r for r in plain if _match(r, flt)], [r for r in card if _match(r, flt)])
         row = {"ts_utc": ts, "scope": scope, "source": source, "completed": bool(completed), **s}
         out_rows.append(row)
+        prev = [h for h in history if h["scope"] == scope and h["basis_min"]]
+        dropped = bool(prev) and isinstance(s["basis_min"], int) and s["basis_min"] < int(prev[-1]["basis_min"])
         res["scopes"].append({"scope": scope, "s": s, "reasons": evaluate(watch, row, history),
-                              "change": change_text(s["basis_min"], history, scope)})
+                              "change": change_text(s["basis_min"], history, scope), "dropped": dropped})
         print(f"[{wid}/{scope}] 일반 {won(s['basis_min'])} | 해외포함 {won(s['overall_min'])} | 카드 {won(s['card_min'])}")
     append_history(hist_path, out_rows)
     res.update(ok=True, completed=bool(completed))
@@ -438,22 +440,29 @@ def main() -> int:
         results.append(run_watch(w, ts))
     prune_snapshots()
 
+    # 알림 정책: 직전 실행보다 최저가(공홈·국내 OTA, 카드 조건 없음)가 낮아진 조건만 보낸다.
+    # 조회 실패는 항상 보낸다. --test면 전체를 보낸다.
     ok = sum(r["ok"] for r in results)
-    found = any(r["ok"] and r["scopes"] and r["scopes"][0]["reasons"] for r in results)
+    dropped = [r for r in results if r["ok"] and r["scopes"] and r["scopes"][0]["dropped"]]
+    failed = [r for r in results if not r["ok"]]
+    send = results if test else dropped + failed
+    if not send:
+        print(f"done: {ok}/{len(results)} watches · 가격 하락 없음 → 알림 생략")
+        return 0
     k = now.astimezone(KST)
     when = f"{k.month}/{k.day}({WEEKDAY[k.weekday()]}) {k:%H:%M}"
-    if found:
-        head = f"🔥 **최저가 발견!** · {when}"
-    elif ok < len(results):
-        head = f"⚠️ **일부 조회 실패** · {when} · {ok}/{len(results)} 성공"
+    if dropped:
+        head = f"🔻 **가격 하락!** · {when}"
+    elif failed:
+        head = f"⚠️ **조회 실패** · {when} · {ok}/{len(results)} 성공"
     else:
-        head = f"✅ 새 최저가 없음 · {when}"
+        head = f"✅ 가격 하락 없음 · {when}"
     if test:
         head = "[테스트] " + head
-    embeds = [build_embed(r) for r in results]
+    embeds = [build_embed(r) for r in send]
     embeds[-1]["footer"] = {"text": "네이버 항공권 기준 · 1인 운임 · 결제 단계에서 달라질 수 있음 · 판매처명은 추정"}
     status = notify.send(head, embeds, force=True)
-    print(f"done: {ok}/{len(results)} watches · webhook status: {status}")
+    print(f"done: {ok}/{len(results)} watches · 하락 {len(dropped)}건 · webhook status: {status}")
     return 0 if ok == len(results) else 1
 
 
