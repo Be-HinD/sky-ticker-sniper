@@ -215,7 +215,7 @@ def run_watch(watch: Dict, ts: str, report: List[str]) -> bool:
 
 
 def main() -> int:
-    """--test: 개별 알림은 웹훅으로 보내지 않고, 이번 실행 요약 1건만 "[테스트]"로 전송."""
+    """매 실행: 요약 1건 + 조건 충족 시 가격 알림. --test: 가격 알림은 출력만, 요약은 "[테스트]"로 전송."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     load_dotenv()
@@ -230,9 +230,11 @@ def main() -> int:
         ok += run_watch(w, ts, report)
     prune_snapshots()
     print(f"done: {ok}/{len(watches)} watches")
-    if test:
-        status = notify.send(f"[테스트] sky-ticket-sniper 수집 결과 ({ts})\n" + "\n".join(report), force=True)
-        print(f"test webhook status: {status}")
+    # 매 실행마다 요약 1건 전송 (조건 알림은 run_watch에서 별도로 보냄)
+    kst = (datetime.fromisoformat(ts) + timedelta(hours=9)).strftime("%m/%d %H:%M KST")
+    head = f"{'[테스트] ' if test else ''}📊 항공권 가격 요약 · {kst} · {ok}/{len(watches)} 성공"
+    status = notify.send(head + "\n```\n" + "\n".join(report)[:1800] + "\n```", force=True)
+    print(f"summary webhook status: {status}")
     return 0 if ok == len(watches) else 1
 
 

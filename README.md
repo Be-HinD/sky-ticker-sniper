@@ -11,6 +11,7 @@
    - `card_*`   : 카드 할인 최저가 (조건명 `card_name` 함께 기록, "실적 충족 시" 등 확인)
    - `basis_base`: 항공운임만 (총액 − 세금 − 유류할증료). 운임 등급 변동 분석용
 4. 알림 규칙(`alert`) 충족 시 Discord로 알림(감시 id, 최저가 3종, 변동률, 항공편·판매처, 카드 조건, 네이버 검색 링크). 네이버 실패 시 Google Flights(fast-flights)로 백업 + 실패 알림(같은 웹훅)
+5. 매 실행마다 현재 최저가 요약 1건을 Discord로 전송 (하루 약 24건). 가격 알림은 요약과 별도로 빨간 카드로 전송
 
 `flight_filter`가 있으면 지정 항공편(`scope=filter`)과 노선 전체(`scope=route`)를 둘 다 기록한다.
 
@@ -18,7 +19,7 @@
 ```
 pip install -r requirements.txt
 python -m sniper.check_price          # 일반 실행
-python -m sniper.check_price --test   # 개별 알림은 화면에만, 실행 요약 1건만 "[테스트]"로 웹훅 전송
+python -m sniper.check_price --test   # 가격 알림은 화면에만, 요약 1건은 "[테스트]"로 웹훅 전송
 ```
 웹훅 URL은 프로젝트 루트 `.env`에 `DISCORD_WEBHOOK_URL=...` 한 줄로 둔다(`.gitignore`에 포함, 절대 커밋 금지).
 환경변수가 없으면 알림은 화면에 출력된다.
