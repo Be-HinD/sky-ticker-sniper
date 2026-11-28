@@ -146,6 +146,7 @@ def flatten(resp: Dict) -> List[Dict]:
             tax, q = a.get("tax", 0) or 0, a.get("qCharge", 0) or 0
             ftype = f.get("fareType", "")
             rows.append({
+                "itin_ids": ids,
                 "flights": flights,
                 "airline": airlines.get(segs[0][0]["marketingCarrier"]["airlineCode"], ""),
                 "dep_times": [s[0]["departure"]["time"] for s in segs],

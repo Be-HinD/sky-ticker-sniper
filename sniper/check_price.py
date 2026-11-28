@@ -50,11 +50,17 @@ def load_dotenv(path: Path = ROOT / ".env") -> None:
         os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
-def naver_link(watch: Dict) -> str:
-    """네이버 항공권 검색 페이지 링크."""
+def naver_link(watch: Dict, itin_ids: Optional[List[str]] = None) -> str:
+    """네이버 항공권 검색 페이지 링크. itin_ids를 주면 그 항공편 조합을 선택한 상태로 연다.
+
+    selectedFlight 형식(여정 ID를 '|'로 연결)은 네이버 웹 스크립트에서 확인한 비공식 형식이라 바뀔 수 있다.
+    """
     legs = "/".join(f"{l['from']}-{l['to']}-{l['date'].replace('-', '')}" for l in watch["legs"])
-    return (f"https://flight.naver.com/flights/international/{legs}"
-            f"?adult={watch.get('adults', 1)}&fareType={watch.get('seat_class', 'Y')}")
+    url = (f"https://flight.naver.com/flights/international/{legs}"
+           f"?adult={watch.get('adults', 1)}&fareType={watch.get('seat_class', 'Y')}")
+    if itin_ids and all(itin_ids):
+        url += "&selectType=concurrent&selectedFlight=" + "%7C".join(itin_ids)
+    return url
 
 
 # ---------- 필터와 최저가 계산 ----------
@@ -266,13 +272,15 @@ def build_embed(res: Dict) -> Dict:
 
     if compact:   # 한 줄: 도시 · 1인 · 출국/귀국 시각 · 금액
         b = top[0] if top else None
-        body = f"{times_line(b)} · **{won(b['total'])}**" if b else "조건에 맞는 항공편 없음"
+        body = (f"{times_line(b)} · **{won(b['total'])}** · [예매하기]({naver_link(watch, b.get('itin_ids'))})"
+                if b else "조건에 맞는 항공편 없음")
         return {"color": color, "description": f"{mark} [**{title}**]({url}) · {body}"}
 
     lines = []
     for i, r in enumerate(top):
         party = f" ({pax}인 {won(r['total'] * pax)})" if pax > 1 else ""
-        lines.append(f"{MEDALS[i]} **{won(r['total'])}**{party} · {naver.partner_name(r['partner'])}\n"
+        link = naver_link(watch, r.get("itin_ids"))
+        lines.append(f"{MEDALS[i]} **{won(r['total'])}**{party} · {naver.partner_name(r['partner'])} · [예매하기]({link})\n"
                      f"　{itin_line(r)}")
     desc = [watch_condition(watch), ""]
     desc += lines or ["조건에 맞는 항공편이 없습니다."]
@@ -290,7 +298,7 @@ def build_embed(res: Dict) -> Dict:
         desc.append("🔔 " + " / ".join(main["reasons"]))
     if not res["completed"]:
         desc.append("_일부 판매처 응답이 덜 모였습니다._")
-    desc.append(f"🔗 [네이버 항공권에서 예약하기]({url})")
+    desc.append(f"🔗 [전체 검색 결과 보기]({url})")
     return {"title": f"{mark} {title}", "url": url, "color": color, "description": "\n".join(desc)[:4000]}
 
 
