@@ -2,7 +2,7 @@ name: price-check
 
 on:
   schedule:
-    - cron: "7 * * * *"   # 매시 7분 (정각 혼잡 회피, 실제 실행은 수 분~수십 분 밀릴 수 있음)
+    - cron: "0 * * * *"   # 매시 정각 (GitHub 혼잡 시간이라 실제 실행은 수 분~수십 분 밀릴 수 있음)
   workflow_dispatch:
 
 permissions:
