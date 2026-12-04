@@ -307,3 +307,4 @@ ts_utc,scope,source,completed,basis_min,basis_partner,basis_partner_type,basis_f
 2026-12-04T07:00:52+00:00,route,naver,True,400500,WEB001,domestic,TW0305-TW0302,241400,트리니티항공,1550/1115,369229,EDR215,overseas,MM0716-KE0736,389770,YNJ035,성인/삼성카드,TW0305-TW0302,389770,삼성카드,YNJ035,TW0305-TW0302
 2026-12-04T12:00:49+00:00,route,gflights,True,874,GOOGLE,direct,---,,Peach Aviation,/,874,GOOGLE,direct,---,,,,,874,일반 결제,GOOGLE,---
 2026-12-04T13:00:50+00:00,route,gflights,True,874,GOOGLE,direct,---,,Peach Aviation,/,874,GOOGLE,direct,---,,,,,874,일반 결제,GOOGLE,---
+2026-12-04T14:01:00+00:00,route,gflights,True,875,GOOGLE,direct,---,,Peach Aviation,/,875,GOOGLE,direct,---,,,,,875,일반 결제,GOOGLE,---
