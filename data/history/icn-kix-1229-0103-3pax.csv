@@ -308,3 +308,4 @@ ts_utc,scope,source,completed,basis_min,basis_partner,basis_partner_type,basis_f
 2026-12-04T12:00:49+00:00,route,gflights,True,874,GOOGLE,direct,---,,Peach Aviation,/,874,GOOGLE,direct,---,,,,,874,일반 결제,GOOGLE,---
 2026-12-04T13:00:50+00:00,route,gflights,True,874,GOOGLE,direct,---,,Peach Aviation,/,874,GOOGLE,direct,---,,,,,874,일반 결제,GOOGLE,---
 2026-12-04T14:01:00+00:00,route,gflights,True,875,GOOGLE,direct,---,,Peach Aviation,/,875,GOOGLE,direct,---,,,,,875,일반 결제,GOOGLE,---
+2026-12-04T16:00:49+00:00,route,gflights,True,877,GOOGLE,direct,---,,Peach Aviation,/,877,GOOGLE,direct,---,,,,,877,일반 결제,GOOGLE,---
