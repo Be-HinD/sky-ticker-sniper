@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import gflights, naver, notify
+from . import naver, notify
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config" / "routes.json"
@@ -224,8 +224,17 @@ def append_history(path: Path, rows: List[Dict]) -> None:
 
 
 def past_prices(history: List[Dict], scope: str) -> List[Dict]:
-    """같은 scope의 과거 기록 중 최종가가 있는 것. 최종가 도입 전 기록(일반가만 있음)은 비교하지 않는다."""
-    return [h for h in history if h["scope"] == scope and h.get(PRICE_KEY)]
+    """같은 scope의 네이버 기록 중 최종가가 있는 것.
+    최종가 도입 전 기록(일반가만 있음)과 Google Flights 백업 기록(기준이 다름)은 비교하지 않는다."""
+    return [h for h in history if h["scope"] == scope and h.get(PRICE_KEY) and h.get("source") == "naver"]
+
+
+def last_ok_age_min(history: List[Dict]) -> Optional[float]:
+    """마지막으로 네이버 조회에 성공한 뒤 지난 분. 기록이 없으면 None."""
+    ok = [h for h in history if h.get("source") == "naver"]
+    if not ok:
+        return None
+    return (datetime.now(timezone.utc) - datetime.fromisoformat(ok[-1]["ts_utc"])).total_seconds() / 60
 
 
 def evaluate(watch: Dict, row: Dict, history: List[Dict]) -> List[str]:
@@ -417,21 +426,15 @@ def run_watch(watch: Dict, ts: str) -> Dict:
         plain, card = naver.flatten(raw["plain"]), naver.flatten(raw["card"])
         res["cities"] = naver.city_names(raw["plain"])
     except Exception as e:
-        try:
-            gf = gflights.fetch(watch)
-        except Exception as e2:
-            res["error"] = f"네이버: {e} / Google Flights 백업: {e2}"
-            print(f"[{wid}] FAILED: {res['error']}")
-            return res
-        raw, source, completed, card = {"gflights": gf}, "gflights", True, []
-        # 백업 데이터는 시각·판매처 정보가 부족하므로 항공사 직판가로 간주
-        n = len(watch["legs"])
-        plain = [{"flights": ["-"] * n, "airline": r["airline"], "leg_airlines": [r["airline"]] * n,
-                  "dep_times": [""] * n, "arr_times": [""] * n, "dep_dates": [""] * n, "arr_dates": [""] * n,
-                  "partner": "GOOGLE", "partner_type": "direct", "fare_type": "", "fare_type_name": "",
-                  "is_card": False, "total": r["total"], "base": "", "stops": r["stops"]} for r in gf]
-        res["error"] = f"네이버 실패({e}) → Google Flights 백업 사용"
+        # Google Flights 백업은 쓰지 않는다: 시각·카드·판매처 정보가 없어 같은 기준으로 비교할 수 없고,
+        # GitHub 러너(미국)에서는 달러로 나와 원화로 잘못 기록되는 문제가 있었다(2026-12-04~05).
+        res["error"] = f"네이버: {e}"
+        res["last_ok_age_min"] = last_ok_age_min(history)
+        print(f"[{wid}] FAILED: {res['error']}")
+        return res
 
+    age = last_ok_age_min(history)
+    res["recovered"] = age is not None and age > 90   # 직전 실행(들)이 실패했다가 이번에 성공
     save_snapshot(wid, ts, {"watch": watch, "ts_utc": ts, "source": source, "raw": raw})
 
     scopes = [("route", None)]
@@ -469,21 +472,35 @@ def main() -> int:
         results.append(run_watch(w, ts))
     prune_snapshots()
 
-    # 알림 정책: 직전 실행보다 최저가(공홈·국내 OTA, 카드 조건 없음)가 낮아진 조건만 보낸다.
-    # 조회 실패는 항상 보낸다. --test면 전체를 보낸다.
+    # 알림 정책
+    #  - 직전 실행보다 최종가가 낮아진 조건만 보낸다
+    #  - 조회 실패는 처음 실패했을 때, 그리고 실패가 이어지면 6시간마다 한 번 보낸다
+    #  - 실패가 이어지다 다시 성공하면 복구 알림을 한 번 보낸다
+    #  - --test면 전체를 보낸다
     ok = sum(r["ok"] for r in results)
     dropped = [r for r in results if r["ok"] and r["scopes"] and r["scopes"][0]["dropped"]]
+    recovered = [r for r in results if r["ok"] and r.get("recovered") and r not in dropped]
+
+    def fail_due(r: Dict) -> bool:
+        age = r.get("last_ok_age_min")
+        if age is None or age <= 90:
+            return True                       # 처음 실패
+        return round(age / 60) % 6 == 0       # 실패가 이어지는 중: 약 6시간마다
+
     failed = [r for r in results if not r["ok"]]
-    send = results if test else dropped + failed
+    failed_send = [r for r in failed if fail_due(r)]
+    send = results if test else dropped + recovered + failed_send
     if not send:
-        print(f"done: {ok}/{len(results)} watches · 가격 하락 없음 → 알림 생략")
-        return 0
+        print(f"done: {ok}/{len(results)} watches · 하락 {len(dropped)}건 · 실패 {len(failed)}건 → 알림 생략")
+        return 0 if not failed else 1
     k = now.astimezone(KST)
     when = f"{k.month}/{k.day}({WEEKDAY[k.weekday()]}) {k:%H:%M}"
     if dropped:
         head = f"🔻 **가격 하락!** · {when}"
-    elif failed:
+    elif failed_send:
         head = f"⚠️ **조회 실패** · {when} · {ok}/{len(results)} 성공"
+    elif recovered:
+        head = f"✅ **조회 복구** · {when} · 현재 가격"
     else:
         head = f"✅ 가격 하락 없음 · {when}"
     if test:

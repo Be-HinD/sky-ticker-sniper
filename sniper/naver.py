@@ -12,8 +12,13 @@ URL = "https://flight-api.naver.com/flight/international/searchFlights"
 HEADERS = {
     "Content-Type": "application/json",
     "Accept": "text/event-stream",
+    "Accept-Language": "ko-KR,ko;q=0.9",
     "Origin": "https://flight.naver.com",
     "Referer": "https://flight.naver.com/",
+    # 2026-12 초부터 네이버가 브라우저의 Sec-Fetch-* 헤더가 없는 요청에 HTTP 500(빈 응답)을 돌려준다
+    "Sec-Fetch-Site": "same-site",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Dest": "empty",
 }
 
 # 판매처 코드 → 분류. 네이버 응답에는 이름이 없어 코드 앞 3글자로 "추정"한 값이다. 틀리면 여기서 고치면 된다.
@@ -101,8 +106,13 @@ def _body(watch: Dict, card: bool, initial: bool) -> Dict:
 def _search(client: Client, watch: Dict, card: bool, tries: int = 10) -> Dict:
     body = _body(watch, card, True)
     last: Optional[Dict] = None
+    errors = 0
     for _ in range(tries):
         r = client.post(URL, headers=HEADERS, content=json.dumps(body).encode())
+        if r.status_code >= 500 and errors < 2:   # 일시적 서버 오류는 잠깐 쉬고 다시 시도
+            errors += 1
+            time.sleep(5)
+            continue
         if r.status_code >= 400:
             raise RuntimeError(f"naver HTTP {r.status_code}: {r.text[:200]}")
         for line in r.text.splitlines():

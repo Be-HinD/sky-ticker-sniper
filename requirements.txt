@@ -1,3 +1,2 @@
 primp==0.15.0
-fast-flights==2.2
 typing_extensions>=4.12
