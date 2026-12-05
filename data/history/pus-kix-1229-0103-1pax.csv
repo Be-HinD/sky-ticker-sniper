@@ -315,3 +315,4 @@ ts_utc,scope,source,completed,basis_min,basis_partner,basis_partner_type,basis_f
 2026-12-05T02:10:24+00:00,route,gflights,True,280,GOOGLE,direct,---,,Air Busan,/,280,GOOGLE,direct,---,,,,,280,일반 결제,GOOGLE,---
 2026-12-05T03:00:48+00:00,route,gflights,True,280,GOOGLE,direct,---,,Air Busan,/,280,GOOGLE,direct,---,,,,,280,일반 결제,GOOGLE,---
 2026-12-05T04:00:46+00:00,route,gflights,True,280,GOOGLE,direct,---,,Air Busan,/,280,GOOGLE,direct,---,,,,,280,일반 결제,GOOGLE,---
+2026-12-05T06:00:47+00:00,route,gflights,True,292,GOOGLE,direct,---,,Jin Air,/,292,GOOGLE,direct,---,,,,,292,일반 결제,GOOGLE,---
