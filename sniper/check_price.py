@@ -37,6 +37,8 @@ COLUMNS = [
     "card_min", "card_partner", "card_name", "card_flights",
     # 최종가: 일반 결제가와 보유 카드(my_cards) 할인가 중 낮은 것. 순위·알림 기준
     "final_min", "final_method", "final_partner", "final_flights",
+    # 감시 조건(인원·날짜·시간대) 서명. 조건이 바뀌면 이전 기록과 비교하지 않는다
+    "cond",
 ]
 PRICE_KEY = "final_min"
 
@@ -249,10 +251,20 @@ def append_history(path: Path, rows: List[Dict]) -> None:
         w.writerows(rows)
 
 
-def past_prices(history: List[Dict], scope: str) -> List[Dict]:
+def cond_sig(watch: Dict, scope: str) -> str:
+    """가격 비교의 기준이 되는 조건의 짧은 서명."""
+    import hashlib
+    key = {"legs": watch["legs"], "adults": watch.get("adults", 1), "seat": watch.get("seat_class", "Y"),
+           "filter": watch.get("flight_filter") if scope == "filter" else None,
+           "cards": sorted(MY_CARDS), "extra": sorted(RANK_EXTRA)}
+    return hashlib.sha1(json.dumps(key, sort_keys=True).encode()).hexdigest()[:8]
+
+
+def past_prices(history: List[Dict], scope: str, cond: str = "") -> List[Dict]:
     """같은 scope의 네이버 기록 중 최종가가 있는 것.
     최종가 도입 전 기록(일반가만 있음)과 Google Flights 백업 기록(기준이 다름)은 비교하지 않는다."""
-    return [h for h in history if h["scope"] == scope and h.get(PRICE_KEY) and h.get("source") == "naver"]
+    return [h for h in history if h["scope"] == scope and h.get(PRICE_KEY) and h.get("source") == "naver"
+            and (not cond or h.get("cond") == cond)]
 
 
 def last_ok_age_min(history: List[Dict]) -> Optional[float]:
@@ -269,7 +281,7 @@ def evaluate(watch: Dict, row: Dict, history: List[Dict]) -> List[str]:
     cur = row[PRICE_KEY]
     if cur == "":
         return []
-    past = past_prices(history, row["scope"])
+    past = past_prices(history, row["scope"], row.get("cond", ""))
     reasons = []
     if past:
         prev = int(past[-1][PRICE_KEY])
@@ -289,8 +301,8 @@ def evaluate(watch: Dict, row: Dict, history: List[Dict]) -> List[str]:
     return reasons
 
 
-def change_text(cur, history: List[Dict], scope: str) -> str:
-    past = past_prices(history, scope)
+def change_text(cur, history: List[Dict], scope: str, cond: str = "") -> str:
+    past = past_prices(history, scope, cond)
     if cur == "" or not past:
         return "첫 기록"
     prev = int(past[-1][PRICE_KEY])
@@ -472,12 +484,13 @@ def run_watch(watch: Dict, ts: str) -> Dict:
     out_rows = []
     for scope, flt in scopes:
         s = summarize([r for r in plain if _match(r, flt)], [r for r in card if _match(r, flt)])
-        row = {"ts_utc": ts, "scope": scope, "source": source, "completed": bool(completed), **s}
+        cond = cond_sig(watch, scope)
+        row = {"ts_utc": ts, "scope": scope, "source": source, "completed": bool(completed), "cond": cond, **s}
         out_rows.append(row)
-        prev = past_prices(history, scope)
+        prev = past_prices(history, scope, cond)
         dropped = bool(prev) and isinstance(s[PRICE_KEY], int) and s[PRICE_KEY] < int(prev[-1][PRICE_KEY])
         res["scopes"].append({"scope": scope, "s": s, "reasons": evaluate(watch, row, history),
-                              "change": change_text(s[PRICE_KEY], history, scope), "dropped": dropped})
+                              "change": change_text(s[PRICE_KEY], history, scope, cond), "dropped": dropped})
         print(f"[{wid}/{scope}] 최종 {won(s['final_min'])} ({s['final_method'] or '-'}) | 일반 {won(s['basis_min'])} | 해외포함 {won(s['overall_min'])} | 카드 {won(s['card_min'])}")
     append_history(hist_path, out_rows)
     res.update(ok=True, completed=bool(completed))
