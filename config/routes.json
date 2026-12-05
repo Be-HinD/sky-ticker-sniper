@@ -1,6 +1,13 @@
 {
-  "my_cards": ["삼성카드", "신한카드", "카카오뱅크", "네이버페이"],
-  "rank_extra_partners": ["CTR"],
+  "my_cards": [
+    "삼성카드",
+    "신한카드",
+    "카카오뱅크",
+    "네이버페이"
+  ],
+  "rank_extra_partners": [
+    "CTR"
+  ],
   "watches": [
     {
       "id": "icn-kix-1229-0103-3pax",
@@ -19,23 +26,36 @@
           "date": "2027-01-03"
         }
       ],
-      "flight_filter": {
-        "dep_windows": [
-          [
-            "0800",
-            "1100"
+      "conditions": [
+        {
+          "name": "오후 귀국",
+          "dep_windows": [
+            [
+              "0800",
+              "1100"
+            ],
+            [
+              "1300",
+              "1700"
+            ]
           ],
-          [
-            "1100",
-            "1600"
-          ]
-        ]
-      },
-      "alert": {
-        "drop_pct": 10,
-        "target_price": null,
-        "new_low_days": 7
-      }
+          "alert_below": 400000
+        },
+        {
+          "name": "오전 귀국",
+          "dep_windows": [
+            [
+              "0800",
+              "1100"
+            ],
+            [
+              "1000",
+              "1300"
+            ]
+          ],
+          "alert_below": 360000
+        }
+      ]
     },
     {
       "id": "pus-kix-1229-0103-1pax",
@@ -54,24 +74,37 @@
           "date": "2027-01-03"
         }
       ],
-      "flight_filter": {
-        "dep_windows": [
-          [
-            "0800",
-            "1100"
+      "display": "compact",
+      "conditions": [
+        {
+          "name": "오후 귀국",
+          "dep_windows": [
+            [
+              "0800",
+              "1100"
+            ],
+            [
+              "1300",
+              "1700"
+            ]
           ],
-          [
-            "1100",
-            "1600"
-          ]
-        ]
-      },
-      "alert": {
-        "drop_pct": 10,
-        "target_price": null,
-        "new_low_days": 7
-      },
-      "display": "compact"
+          "alert_below": 400000
+        },
+        {
+          "name": "오전 귀국",
+          "dep_windows": [
+            [
+              "0800",
+              "1100"
+            ],
+            [
+              "1000",
+              "1300"
+            ]
+          ],
+          "alert_below": 360000
+        }
+      ]
     }
   ]
 }

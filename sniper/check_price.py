@@ -251,11 +251,11 @@ def append_history(path: Path, rows: List[Dict]) -> None:
         w.writerows(rows)
 
 
-def cond_sig(watch: Dict, scope: str) -> str:
+def cond_sig(watch: Dict, flt: Optional[Dict]) -> str:
     """가격 비교의 기준이 되는 조건의 짧은 서명."""
     import hashlib
     key = {"legs": watch["legs"], "adults": watch.get("adults", 1), "seat": watch.get("seat_class", "Y"),
-           "filter": watch.get("flight_filter") if scope == "filter" else None,
+           "filter": flt,
            "cards": sorted(MY_CARDS), "extra": sorted(RANK_EXTRA)}
     return hashlib.sha1(json.dumps(key, sort_keys=True).encode()).hexdigest()[:8]
 
@@ -397,18 +397,28 @@ def watch_condition(watch: Dict) -> str:
     return "\n".join(out)
 
 
-def build_embed(res: Dict) -> Dict:
-    watch, cities, pax = res["watch"], res["cities"], res["watch"].get("adults", 1)
-    title = watch_title(watch, cities)
+def condition_scopes(res: Dict) -> List[Dict]:
+    """알림·표시 대상 조건들. 조건이 없으면 노선 전체 하나."""
+    cs = [sc for sc in res["scopes"] if sc["scope"] != "route"]
+    return cs or res["scopes"][:1]
+
+
+def build_embed(res: Dict, main: Optional[Dict] = None) -> Dict:
+    base = res["watch"]
+    cities, pax = res["cities"], base.get("adults", 1)
+    title = watch_title(base, cities)
+    if not res["ok"]:
+        return {"title": f"⚠️ {title}", "url": naver_link(base), "color": COLOR_FAIL,
+                "description": f"조회 실패: {res['error'][:300]}"}
+    main = main or condition_scopes(res)[0]
+    # 조건별 시간대를 링크·조건 표시에 쓰기 위해 감시 설정을 조건 필터로 덮어쓴 사본
+    watch = {**base, "flight_filter": main.get("flt")}
+    if main.get("name"):
+        title += f" · {main['name']}"
     url = naver_link(watch)
     compact = watch.get("display") == "compact"
-    if not res["ok"]:
-        return {"title": f"⚠️ {title}", "url": url, "color": COLOR_FAIL,
-                "description": f"조회 실패: {res['error'][:300]}"}
-
-    main = res["scopes"][0]          # 지정 조건이 있으면 그것, 없으면 노선 전체
     s, rows, top = main["s"], main["s"]["_rows"], main["s"]["_top"]
-    found = main.get("dropped") or bool(main["reasons"])
+    found = main.get("alert") or bool(main["reasons"])
     color = COLOR_FOUND if found else COLOR_NORMAL
     mark = "🔥" if found else "✈️"
 
@@ -445,6 +455,8 @@ def build_embed(res: Dict) -> Dict:
         desc.append(f"🧳 트립닷컴 최저 **{won(tr['total'])}** · {itin_line(tr)}{diff}")
     if o and (best is None or o["total"] < best) and not (tr and o is tr):
         desc.append(f"🌐 해외 OTA 포함 시 **{won(o['total'])}** · {naver.partner_name(o['partner'])}")
+    if main.get("below") is not None:
+        desc.append(f"🎯 알림 기준: 1인 {won(main['below'])} 미만")
     if main["reasons"]:
         desc.append("🔔 " + " / ".join(main["reasons"]))
     if not res["completed"]:
@@ -478,19 +490,31 @@ def run_watch(watch: Dict, ts: str) -> Dict:
     res["recovered"] = age is not None and age > 90   # 직전 실행(들)이 실패했다가 이번에 성공
     save_snapshot(wid, ts, {"watch": watch, "ts_utc": ts, "source": source, "raw": raw})
 
-    scopes = [("route", None)]
-    if watch.get("flight_filter") and source == "naver":
-        scopes.insert(0, ("filter", watch["flight_filter"]))
+    # 조건 목록: conditions(여러 시간대, 각자 알림 기준가) > flight_filter(하나) > 없음. 노선 전체는 항상 기록
+    scopes = []
+    for c in watch.get("conditions") or []:
+        scopes.append((f"c:{c['name']}", {"dep_windows": c["dep_windows"]}, c.get("alert_below"), c["name"]))
+    if not scopes and watch.get("flight_filter"):
+        scopes.append(("filter", watch["flight_filter"], None, ""))
+    scopes.append(("route", None, None, ""))
     out_rows = []
-    for scope, flt in scopes:
+    for scope, flt, below, name in scopes:
         s = summarize([r for r in plain if _match(r, flt)], [r for r in card if _match(r, flt)])
-        cond = cond_sig(watch, scope)
+        cond = cond_sig(watch, flt)
         row = {"ts_utc": ts, "scope": scope, "source": source, "completed": bool(completed), "cond": cond, **s}
         out_rows.append(row)
         prev = past_prices(history, scope, cond)
-        dropped = bool(prev) and isinstance(s[PRICE_KEY], int) and s[PRICE_KEY] < int(prev[-1][PRICE_KEY])
+        cur = s[PRICE_KEY]
+        prev_v = int(prev[-1][PRICE_KEY]) if prev else None
+        dropped = prev_v is not None and isinstance(cur, int) and cur < prev_v
+        if below is not None:
+            # 기준가 미만일 때만: 처음 기준가 아래로 들어왔거나, 기준가 아래에서 더 내려갔을 때
+            alert = isinstance(cur, int) and cur < below and (prev_v is None or prev_v >= below or cur < prev_v)
+        else:
+            alert = dropped
         res["scopes"].append({"scope": scope, "s": s, "reasons": evaluate(watch, row, history),
-                              "change": change_text(s[PRICE_KEY], history, scope, cond), "dropped": dropped})
+                              "change": change_text(cur, history, scope, cond), "dropped": dropped,
+                              "alert": alert and scope != "route", "below": below, "flt": flt, "name": name})
         print(f"[{wid}/{scope}] 최종 {won(s['final_min'])} ({s['final_method'] or '-'}) | 일반 {won(s['basis_min'])} | 해외포함 {won(s['overall_min'])} | 카드 {won(s['card_min'])}")
     append_history(hist_path, out_rows)
     res.update(ok=True, completed=bool(completed))
@@ -521,7 +545,8 @@ def main() -> int:
     #  - 실패가 이어지다 다시 성공하면 복구 알림을 한 번 보낸다
     #  - --test면 전체를 보낸다
     ok = sum(r["ok"] for r in results)
-    dropped = [r for r in results if r["ok"] and r["scopes"] and r["scopes"][0]["dropped"]]
+    hits = [(r, sc) for r in results if r["ok"] for sc in condition_scopes(r) if sc.get("alert")]
+    dropped = [r for r, _ in hits]
     recovered = [r for r in results if r["ok"] and r.get("recovered") and r not in dropped]
 
     def fail_due(r: Dict) -> bool:
@@ -532,14 +557,14 @@ def main() -> int:
 
     failed = [r for r in results if not r["ok"]]
     failed_send = [r for r in failed if fail_due(r)]
-    send = results if test else dropped + recovered + failed_send
+    send = results if test else [r for r in results if r in dropped or r in recovered or r in failed_send]
     if not send:
-        print(f"done: {ok}/{len(results)} watches · 하락 {len(dropped)}건 · 실패 {len(failed)}건 → 알림 생략")
+        print(f"done: {ok}/{len(results)} watches · 알림 {len(hits)}건 · 실패 {len(failed)}건 → 알림 생략")
         return 0 if not failed else 1
     k = now.astimezone(KST)
     when = f"{k.month}/{k.day}({WEEKDAY[k.weekday()]}) {k:%H:%M}"
-    if dropped:
-        head = f"🔻 **가격 하락!** · {when}"
+    if hits:
+        head = f"🔔 **알림 기준가 도달!** · {when}"
     elif failed_send:
         head = f"⚠️ **조회 실패** · {when} · {ok}/{len(results)} 성공"
     elif recovered:
@@ -548,10 +573,18 @@ def main() -> int:
         head = f"✅ 가격 하락 없음 · {when}"
     if test:
         head = "[테스트] " + head
-    embeds = [build_embed(r) for r in send]
+    embeds = []
+    for r in send:
+        if not r["ok"]:
+            embeds.append(build_embed(r))
+        elif test or r in recovered:
+            embeds += [build_embed(r, sc) for sc in condition_scopes(r)]
+        else:
+            embeds += [build_embed(r, sc) for rr, sc in hits if rr is r]
+    embeds = embeds[:10]
     embeds[-1]["footer"] = {"text": "네이버 항공권 기준 · 1인 운임 · 결제 단계에서 달라질 수 있음 · 판매처명은 추정"}
     status = notify.send(head, embeds, force=True)
-    print(f"done: {ok}/{len(results)} watches · 하락 {len(dropped)}건 · webhook status: {status}")
+    print(f"done: {ok}/{len(results)} watches · 알림 {len(hits)}건 · webhook status: {status}")
     return 0 if ok == len(results) else 1
 
 
