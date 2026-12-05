@@ -86,6 +86,23 @@ def naver_link(watch: Dict, itin_ids: Optional[List[str]] = None) -> str:
     return f"https://flight.naver.com/flights/international/{legs}?{urlencode(q)}"
 
 
+TRIP_CITY = {"ICN": "sel", "GMP": "sel", "PUS": "pus", "CJU": "cju", "TAE": "tae", "CJJ": "cjj",
+             "KIX": "osa", "ITM": "osa", "NRT": "tyo", "HND": "tyo", "FUK": "fuk", "CTS": "spk", "OKA": "oka",
+             "NGO": "ngo"}
+
+
+def trip_link(watch: Dict) -> str:
+    """같은 조건(인원, 날짜)으로 여는 트립닷컴 검색 링크. 시간 필터는 링크로 지정할 수 없다."""
+    legs = watch["legs"]
+    a, b = legs[0]["from"], legs[0]["to"]
+    rt = watch["trip_type"] == "RT" and len(legs) >= 2
+    url = (f"https://kr.trip.com/flights/showfarefirst?dcity={TRIP_CITY.get(a, a.lower())}"
+           f"&acity={TRIP_CITY.get(b, b.lower())}&dairport={a.lower()}&aairport={b.lower()}"
+           f"&ddate={legs[0]['date']}" + (f"&rdate={legs[1]['date']}" if rt else "") +
+           f"&triptype={'rt' if rt else 'ow'}&class=y&quantity={watch.get('adults', 1)}&locale=ko-KR&curr=KRW")
+    return url
+
+
 def skyscanner_link(watch: Dict) -> str:
     """같은 조건(인원, 출발 시각 범위)으로 여는 스카이스캐너 검색 링크.
 
@@ -137,18 +154,27 @@ def my_card(row: Dict) -> bool:
     return not MY_CARDS or any(c in name for c in MY_CARDS)
 
 
+RANK_EXTRA: List[str] = []   # routes.json의 rank_extra_partners. 순위에 추가로 넣을 판매처 코드 앞 3글자 (예: CTR=트립닷컴)
+
+
+def ranked(row: Dict) -> bool:
+    """순위·알림 대상 판매처인지: 항공사 공홈, 국내 OTA, 그리고 rank_extra_partners에 넣은 판매처."""
+    return row["partner_type"] in ("direct", "domestic") or row["partner"][:3] in RANK_EXTRA
+
+
 def summarize(plain: List[Dict], card: List[Dict]) -> Dict:
     """(1) 직판+국내 OTA 최저(알림 기준) (2) 해외 포함 전체 최저 (3) 카드 할인 최저."""
     no_card = [r for r in plain if not r["is_card"]]
     best = {
-        "basis": _best([r for r in no_card if r["partner_type"] in ("direct", "domestic")]),
+        "basis": _best([r for r in no_card if ranked(r)]),
+        "trip": _best([r for r in no_card if r["partner"].startswith("CTR")]),
         "overall": _best(no_card),
         "card": _best([r for r in card if my_card(r)]),
     }
     # 항공편 조합별 최저가(공홈·국내 OTA, 카드 조건 없음) → 싼 순서 상위 N건
     per_combo: Dict[tuple, Dict] = {}
     for r in no_card:
-        if r["partner_type"] not in ("direct", "domestic"):
+        if not ranked(r):
             continue
         k = tuple(r["flights"])
         if k not in per_combo or r["total"] < per_combo[k]["total"]:
@@ -162,7 +188,7 @@ def summarize(plain: List[Dict], card: List[Dict]) -> Dict:
         k = tuple(r["flights"])
         if k not in card_any or r["total"] < card_any[k]["total"]:
             card_any[k] = r
-        if my_card(r) and (k not in card_mine or r["total"] < card_mine[k]["total"]):
+        if my_card(r) and ranked(r) and (k not in card_mine or r["total"] < card_mine[k]["total"]):
             card_mine[k] = r
     # 항공편 조합별 최종가 = min(일반 결제가, 보유 카드 할인가) → 싼 순서 상위 N건
     entries = []
@@ -378,7 +404,7 @@ def build_embed(res: Dict) -> Dict:
         e = top[0] if top else None
         body = (f"{times_line(e['via'])} · **{won(e['final'])}** ({e['method']}) · "
                 f"[예매하기]({naver_link(watch, e['via'].get('itin_ids'))})" if e else "조건에 맞는 항공편 없음")
-        body += f" · [스카이스캐너]({skyscanner_link(watch)})"
+        body += f" · [스카이스캐너]({skyscanner_link(watch)}) · [트립닷컴]({trip_link(watch)})"
         return {"color": color, "description": f"{mark} [**{title}**]({url}) · {body}"}
 
     lines = []
@@ -400,15 +426,18 @@ def build_embed(res: Dict) -> Dict:
     if top:
         desc.append(f"\n📈 1위 변동: {main['change'].replace(chr(10), ' · ')}")
 
-    o = rows["overall"]
+    o, tr = rows["overall"], rows["trip"]
     best = top[0]["final"] if top else None
-    if o and (best is None or o["total"] < best):
+    if tr:   # 네이버에 올라온 트립닷컴 가격 중 최저 (트립닷컴 사이트 가격과 조금 다를 수 있음)
+        diff = f" · 1위보다 {won(tr['total'] - best)} 비쌈" if best is not None and tr["total"] > best else ""
+        desc.append(f"🧳 트립닷컴 최저 **{won(tr['total'])}** · {itin_line(tr)}{diff}")
+    if o and (best is None or o["total"] < best) and not (tr and o is tr):
         desc.append(f"🌐 해외 OTA 포함 시 **{won(o['total'])}** · {naver.partner_name(o['partner'])}")
     if main["reasons"]:
         desc.append("🔔 " + " / ".join(main["reasons"]))
     if not res["completed"]:
         desc.append("_일부 판매처 응답이 덜 모였습니다._")
-    desc.append(f"🔗 [네이버 전체 결과]({url}) · [스카이스캐너에서 비교]({skyscanner_link(watch)})")
+    desc.append(f"🔗 [네이버 전체 결과]({url}) · [스카이스캐너]({skyscanner_link(watch)}) · [트립닷컴]({trip_link(watch)})")
     return {"title": f"{mark} {title}", "url": url, "color": color, "description": "\n".join(desc)[:4000]}
 
 
@@ -463,6 +492,7 @@ def main() -> int:
     cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
     watches = cfg["watches"]
     MY_CARDS[:] = cfg.get("my_cards") or []
+    RANK_EXTRA[:] = [p[:3] for p in (cfg.get("rank_extra_partners") or [])]
     now = datetime.now(timezone.utc).replace(microsecond=0)
     ts = now.isoformat()
     results = []
