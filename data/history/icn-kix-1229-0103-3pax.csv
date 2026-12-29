@@ -2050,3 +2050,6 @@ ts_utc,scope,source,completed,basis_min,basis_partner,basis_partner_type,basis_f
 2026-12-29T11:51:44+00:00,c:오후 귀국,naver,True,,,,,,,,681500,TOV025,unknown,BX0327-RS0354,669700,TOV025,성인/신한카드,BX0327-RS0354,,,,,e1e05e12
 2026-12-29T11:51:44+00:00,c:오전 귀국,naver,True,,,,,,,,640300,TOV025,unknown,BX0327-RS0302,629300,TOV025,성인/신한카드,BX0327-RS0302,,,,,b9568b28
 2026-12-29T11:51:44+00:00,route,naver,True,,,,,,,,597800,TOV025,unknown,BX0331-7C1302,588600,TOV025,성인/신한카드,BX0331-7C1302,,,,,4e9641f5
+2026-12-29T19:25:34+00:00,c:오후 귀국,naver,True,,,,,,,,,,,,,,,,,,,,e1e05e12
+2026-12-29T19:25:34+00:00,c:오전 귀국,naver,True,,,,,,,,,,,,,,,,,,,,b9568b28
+2026-12-29T19:25:34+00:00,route,naver,True,,,,,,,,,,,,,,,,,,,,4e9641f5
