@@ -2049,3 +2049,6 @@ ts_utc,scope,source,completed,basis_min,basis_partner,basis_partner_type,basis_f
 2026-12-29T19:25:34+00:00,c:오후 귀국,naver,True,,,,,,,,,,,,,,,,,,,,1ec5a39b
 2026-12-29T19:25:34+00:00,c:오전 귀국,naver,True,,,,,,,,,,,,,,,,,,,,48b29eed
 2026-12-29T19:25:34+00:00,route,naver,True,,,,,,,,,,,,,,,,,,,,b7f03261
+2026-12-30T01:01:53+00:00,c:오후 귀국,naver,True,,,,,,,,,,,,,,,,,,,,1ec5a39b
+2026-12-30T01:01:53+00:00,c:오전 귀국,naver,True,,,,,,,,,,,,,,,,,,,,48b29eed
+2026-12-30T01:01:53+00:00,route,naver,True,,,,,,,,,,,,,,,,,,,,b7f03261
